@@ -1,2 +1,127 @@
-# MacOS-Subsystem-for-Windows
-Allows run Windows files (.exe, .bat, .ps1,...) on macOS and free to use
+# MSW — macOS Subsystem for Windows
+
+Run Windows files on your Mac, the way `wsl` runs Linux on Windows.
+
+```
+msw app.exe              # run a program (also .msi, .bat, .cmd, .lnk)
+msw setup.exe            # run an installer
+msw                      # Windows command prompt, in the folder you are in
+msw dir                  # run one cmd command
+msw "dir | findstr txt"  # quote pipes so Windows gets them
+```
+
+MSW uses Wine, so there is no virtual machine and no Windows to install. It
+keeps its own copy of Wine in `~/.msw`; CrossOver is not needed.
+
+## Setup
+
+```
+./msw --setup
+```
+
+This asks first, then downloads Wine 11.23 (about 226 MB) from
+[Gcenx/macOS_Wine_builds](https://github.com/Gcenx/macOS_Wine_builds) and
+checks its SHA-256. It is a community build that Apple has not notarised.
+Apple silicon Macs also need Rosetta.
+
+To use `msw` from any folder:
+
+```
+ln -s "$PWD/msw" /opt/homebrew/bin/msw
+```
+
+The first program you run takes a few minutes, while MSW creates its Windows
+C: drive in `~/.msw/prefix`.
+
+## Commands
+
+| Command | Does |
+| --- | --- |
+| `msw -e PROGRAM` | run a Windows program without going through `cmd` |
+| `msw --setup` | download the Windows engine |
+| `msw --status` | show the engine and the Windows folder |
+| `msw --shutdown` | stop all running Windows programs |
+| `msw --path FILE` | print the Windows path of a Mac file |
+| `msw --unregister` | delete MSW's Windows C: drive |
+
+## Limits
+
+- Not every Windows program works under Wine. Drivers, many anti-cheat games
+  and ARM64 Windows programs do not.
+- **It is not a sandbox.** A Windows program run with `msw` can read, change
+  and delete your files: the whole Mac is visible as drive `Z:`. Only run programs you trust.
+
+## Tests
+
+```
+python3 -m unittest discover -s tests
+```
+
+`winmac/` is a separate experiment that goes the other way, running Mac
+programs on Windows.
+
+---
+
+## Optional: real Windows in a VM
+
+`msw --vm` runs Windows 11 ARM64 in a QEMU virtual machine instead, for
+programs Wine cannot run. Its commands go over SSH and your Mac home folder
+appears as `M:`.
+
+**Status: untested with Windows.** The VM starts, but a full Windows
+installation and commands inside it have not been tried.
+
+### Requirements
+
+- Apple silicon Mac
+- `brew install qemu`
+- The [Windows 11 ARM64 ISO](https://www.microsoft.com/software-download/windows11arm64),
+  and a Windows licence to activate it
+- About 40 GB of free disk space. The virtual disk grows as it is used.
+
+### Install
+
+```
+./msw --vm --install --iso ~/Downloads/Win11_ARM64.iso
+```
+
+It asks before downloading the virtio network driver (or pass
+`--virtio PATH`). A window shows Windows Setup, which runs by itself.
+Running `--vm --install` again after a failed attempt starts from an empty disk.
+To stop a stuck attempt first, use `msw --vm --terminate`.
+
+Setup accepts the Microsoft licence terms for you, creates a local
+administrator called `msw`, and skips the TPM and Secure Boot checks.
+
+### Commands
+
+| MSW | WSL equivalent |
+| --- | --- |
+| `msw --vm --status` | `wsl --status` |
+| `msw --vm --shutdown` / `--terminate` | `wsl --shutdown` / `--terminate` |
+| `msw --vm --path FILE` | `wslpath -w` |
+| `msw --vm --export` / `--import FILE.tar` | `wsl --export` / `--import` |
+| `msw --vm --unregister` | `wsl --unregister` |
+| `msw --vm --gui` | open the Windows desktop |
+
+### Settings
+
+`~/.msw/config.json`: `cpus`, `memory`, `share_root`, `drive`, `ssh_port`,
+`share_port`. Changes apply after `msw --vm --shutdown`.
+
+### What Windows can reach on your Mac
+
+- Windows can **read, change and delete** files under `share_root` (your home
+  folder by default). Set it to a smaller folder if you run untrusted programs.
+- Top-level dot files and folders (`~/.ssh`, `~/.zshrc`) and `~/Library` are
+  hidden.
+- The share and SSH listen on `127.0.0.1` only, and both need a secret.
+- The VM has internet access, and like any QEMU user-mode network it can reach
+  services listening on your Mac's localhost.
+
+### Not there yet
+
+- Running Mac commands from inside Windows (WSL "interop"). Left out on
+  purpose, since it would let any Windows program run code on your Mac.
+- Multiple distributions, port forwarding, GPU acceleration, app windows
+  integrated into the macOS desktop.

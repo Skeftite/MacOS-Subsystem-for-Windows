@@ -1,0 +1,109 @@
+import base64
+import os
+import sys
+import tempfile
+import threading
+import unittest
+import urllib.error
+import urllib.request
+import xml.dom.minidom
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+
+from mswlib import install, shell, share  # noqa: E402
+
+
+class PathTests(unittest.TestCase):
+    def test_maps_shared_paths(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.assertEqual(shell.to_windows_path(d, d, "M"), "M:\\")
+            self.assertEqual(
+                shell.to_windows_path(d + "/a b/c", d, "M"), "M:\\a b\\c")
+            self.assertIsNone(shell.to_windows_path(d + "/.ssh", d, "M"))
+            self.assertIsNone(shell.to_windows_path("/etc", d, "M"))
+
+    def test_quoting_keeps_arguments_literal(self):
+        self.assertEqual(shell.ps_quote("a'; rm x"), "'a''; rm x'")
+        self.assertEqual(shell.ps_quote("\u2019"), "'\u2019\u2019'")
+
+
+class TemplateTests(unittest.TestCase):
+    def test_answer_file_is_valid_xml(self):
+        text = install.render(
+            (ROOT / "guest" / "autounattend.xml").read_text(),
+            {"USER": "msw", "PASSWORD": "p", "EDITION": "Windows 11 Pro"})
+        self.assertNotIn("@", text)
+        xml.dom.minidom.parseString(text)
+
+
+class ShareTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.outside = tempfile.TemporaryDirectory()
+        root = Path(self.tmp.name)
+        (root / "docs").mkdir()
+        (root / ".ssh").mkdir()
+        (root / ".ssh" / "key").write_text("secret")
+        (root / "Library").mkdir()
+        (Path(self.outside.name) / "x").write_text("outside")
+        os.symlink(self.outside.name, str(root / "escape"))
+        os.symlink(str(root / ".ssh"), str(root / "sneaky"))
+        self.root = root
+        self.server = share.make_server(self.tmp.name, "tok", 0)
+        self.server.RequestHandlerClass.log_message = lambda *a: None
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        self.base = "http://127.0.0.1:%d" % self.server.server_address[1]
+
+    def tearDown(self):
+        self.server.shutdown()
+        self.server.server_close()
+        self.tmp.cleanup()
+        self.outside.cleanup()
+
+    def call(self, method, path, data=None, token="tok", headers=None):
+        auth = base64.b64encode(("msw:" + token).encode()).decode()
+        headers = dict(headers or {}, Authorization="Basic " + auth)
+        request = urllib.request.Request(
+            self.base + path, data=data, method=method, headers=headers)
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        try:
+            with opener.open(request, timeout=5) as response:
+                return response.status, response.read()
+        except urllib.error.HTTPError as error:
+            return error.code, b""
+
+    def test_requires_token(self):
+        self.assertEqual(self.call("PROPFIND", "/", token="bad")[0], 401)
+
+    def test_read_write_move_delete(self):
+        self.assertEqual(self.call("PUT", "/docs/a%20b.txt", b"hi")[0], 201)
+        self.assertEqual(self.call("GET", "/docs/a%20b.txt"), (200, b"hi"))
+        dest = {"Destination": self.base + "/docs/c.txt"}
+        self.assertEqual(
+            self.call("MOVE", "/docs/a%20b.txt", headers=dest)[0], 201)
+        self.assertEqual(self.call("DELETE", "/docs/c.txt")[0], 204)
+        self.assertEqual(self.call("MKCOL", "/docs/new")[0], 201)
+
+    def test_hides_private_and_outside_files(self):
+        status, body = self.call("PROPFIND", "/", headers={"Depth": "1"})
+        self.assertEqual(status, 207)
+        self.assertIn(b"docs", body)
+        for name in (b".ssh", b"Library", b"escape", b"sneaky"):
+            self.assertNotIn(name, body)
+        for path in ("/.ssh/key", "/sneaky/key", "/escape/x",
+                     "/%2e%2e/x", "/library"):
+            self.assertIn(self.call("GET", path)[0], (401, 404), path)
+        self.assertEqual(self.call("PUT", "/.zshrc", b"x")[0], 409)
+
+    def test_cannot_delete_root_or_overwrite_folder(self):
+        self.assertEqual(self.call("DELETE", "/")[0], 403)
+        self.call("PUT", "/f", b"1")
+        dest = {"Destination": self.base + "/docs"}
+        self.assertEqual(self.call("MOVE", "/f", headers=dest)[0], 409)
+        self.assertTrue((self.root / "docs").is_dir())
+
+
+if __name__ == "__main__":
+    unittest.main()
