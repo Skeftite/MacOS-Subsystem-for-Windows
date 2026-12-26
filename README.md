@@ -65,6 +65,10 @@ C: drive in `~/.msw/prefix`.
 | `msw -e PROGRAM` | run a Windows program without going through `cmd` |
 | `msw --setup` | download the Windows engine |
 | `msw --fonts ISO` | install the Segoe fonts from a Windows ISO |
+| `msw --drivers` | install DXVK and Microsoft's Visual C++ runtimes |
+| `msw --bottles` | list bottles (separate Windows C: drives) |
+| `msw --add-bottle NAME [FOLDER]` | create a bottle, or copy a Wine or CrossOver one |
+| `msw --bottle NAME ...` | use that bottle for any of these commands |
 | `msw --status` | show the engine and the Windows folder |
 | `msw --shutdown` | stop all running Windows programs |
 | `msw --path FILE` | print the Windows path of a Mac file |

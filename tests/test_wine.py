@@ -62,6 +62,92 @@ class EngineTests(unittest.TestCase):
             self.assertEqual(path.read_bytes(),
                              b"ab" + check[:7] + b"\x90" * 6 + b"cd")
 
+    def test_wineserver_patch(self):
+        call = bytes.fromhex("bf01000000beffffffffba03000000b901000000e8")
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "wineserver"
+            path.write_bytes(b"ab" + call + b"cd")
+            with mock.patch.object(wine.subprocess, "run"):
+                wine.patch_wineserver(path)
+            self.assertEqual(path.read_bytes(),
+                             b"ab" + call.replace(b"\x03", b"\x01") + b"cd")
+            path.write_bytes(call * 2)  # ambiguous: leave it alone
+            wine.patch_wineserver(path)
+            self.assertEqual(path.read_bytes(), call * 2)
+            self.assertEqual(os.listdir(d), ["wineserver"])
+
+    def test_rpcrt4_patch_needs_every_byte_to_match(self):
+        patches = [(1, "aabb", "0102"), (4, "cc", "03")]
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "rpcrt4.dll"
+            path.write_bytes(b"\0\xaa\xbb\0\xcc")
+            wine.patch_rpcrt4(path, patches)
+            self.assertEqual(path.read_bytes(), b"\0\1\2\0\3")
+            path.write_bytes(b"\0\xaa\xbb\0\xdd")
+            wine.patch_rpcrt4(path, patches)
+            self.assertEqual(path.read_bytes(), b"\0\xaa\xbb\0\xdd")
+        for patches in wine.RPCRT4_PATCHES.values():
+            for _, old, new in patches:
+                self.assertEqual(len(old), len(new))
+
+    def test_links_user_classes_and_keeps_their_contents(self):
+        classes = b"[Software\\\\Classes] 1\n#time=1\n\n"
+        clsid = b'[Software\\\\Classes\\\\CLSID\\\\{1}] 1\n@="[x]"\n\n'
+        other = b'[Software\\\\ClassesX] 1\n"a"="b"\n\n'
+        user, system = wine.link_user_classes(
+            b"HEAD\n\n" + classes + clsid + other, b"SYSTEM\n\n[A] 1\n")
+        self.assertEqual(system, b"SYSTEM\n\n[A] 1\n\n" + classes + clsid)
+        self.assertTrue(user.startswith(b"HEAD\n\n[Software\\\\Classes] 0\n#link"))
+        self.assertTrue(user.endswith(other))
+        self.assertNotIn(clsid, user)
+        self.assertIsNone(wine.link_user_classes(user, system))
+
+
+class BottleTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.home = Path(tmp.name) / "home"
+        self.source = Path(tmp.name) / "old"
+        (self.source / "drive_c").mkdir(parents=True)
+        (self.source / "system.reg").write_text("reg")
+        (self.source / "link").symlink_to("drive_c")
+        for patch in (mock.patch.object(config, "HOME", self.home),
+                      mock.patch.object(wine, "bottle", "default"),
+                      mock.patch.object(wine, "tool", lambda name: name)):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def test_copies_and_selects_a_bottle(self):
+        wine.add_bottle("Games", str(self.source))
+        self.assertEqual(wine.bottles(), ["default", "Games"])
+        self.assertEqual(wine.prefix(), self.home / "prefix")
+        wine.select_bottle("Games")
+        self.assertEqual(wine.prefix(), self.home / "bottles" / "Games")
+        self.assertTrue((wine.prefix() / "link").is_symlink())
+        self.assertTrue((self.source / "system.reg").exists())
+        with self.assertRaises(MswError):
+            wine.add_bottle("Games", str(self.source))
+
+    def test_refuses_bad_names_and_folders(self):
+        for name in ("", "default", "../x", "a/b", ".x", "a ", "-x"):
+            with self.assertRaises(MswError):
+                wine.add_bottle(name, str(self.source))
+        with self.assertRaises(MswError):
+            wine.add_bottle("ok", str(self.source / "drive_c"))
+        with self.assertRaises(MswError):
+            wine.select_bottle("missing")
+
+    def test_a_failed_new_bottle_leaves_nothing(self):
+        def fail():
+            wine.prefix().mkdir()
+            raise MswError("failed")
+        with mock.patch.object(wine, "ensure_prefix", fail):
+            with self.assertRaises(MswError):
+                wine.add_bottle("New")
+        self.assertFalse((self.home / "bottles" / "New").exists())
+        self.assertEqual(wine.bottle, "default")
+
 
 if __name__ == "__main__":
     unittest.main()

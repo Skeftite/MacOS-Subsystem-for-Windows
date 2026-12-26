@@ -28,6 +28,13 @@ DXVK_SHA256 = "810b1e5caf8ce975b784fae866a130ad23fa0ea233b0e5609cbc4a45f3ef6f00"
 DXVK_BYTES = 2785833
 
 
+BOTTLE_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9 _-]{0,39}(?<! )")
+
+# Microsoft's permanent links to the current Visual C++ runtimes.
+RUNTIMES = ["https://aka.ms/vs/17/release/vc_redist.x86.exe",
+            "https://aka.ms/vs/17/release/vc_redist.x64.exe"]
+
+
 def engine_dir():
     return config.HOME / "engine"
 
@@ -45,8 +52,76 @@ def tool(name):
     return path
 
 
-def prefix():
-    return config.HOME / "prefix"
+DEFAULT_BOTTLE = "default"
+bottle = DEFAULT_BOTTLE  # the one this run uses; see select_bottle
+
+
+def prefix(name=None):
+    """A bottle is a separate Windows C: drive and registry."""
+    name = name or bottle
+    if name == DEFAULT_BOTTLE:
+        return config.HOME / "prefix"
+    return config.HOME / "bottles" / name
+
+
+def bottles():
+    """Every bottle, the default one first."""
+    found = [p.parent.name for p in
+             (config.HOME / "bottles").glob("*/system.reg")
+             if BOTTLE_NAME.fullmatch(p.parent.name)]
+    return [DEFAULT_BOTTLE] + sorted(found, key=str.lower)
+
+
+def select_bottle(name):
+    global bottle
+    if name not in bottles():
+        raise MswError("no bottle called %s. Add it: msw --add-bottle %s"
+                       % (name, name))
+    bottle = name
+
+
+def add_bottle(name, source=None):
+    """Create an empty bottle, or copy an existing Wine or CrossOver one."""
+    global bottle
+    if not BOTTLE_NAME.fullmatch(name) or name.lower() == DEFAULT_BOTTLE:
+        raise MswError("a bottle name is up to 40 letters, digits, spaces, "
+                       "- or _, and not \"default\"")
+    tool("wine")
+    target = prefix(name)
+    if target.exists():
+        raise MswError("there is already a bottle called %s" % name)
+    if source is not None:
+        source = Path(source).expanduser().resolve()
+        if not ((source / "system.reg").is_file()
+                and (source / "drive_c").is_dir()):
+            raise MswError("not a bottle (no system.reg and drive_c): %s"
+                           % source)
+        if source in target.resolve().parents:
+            raise MswError("cannot copy a folder into itself")
+    target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if source is None:
+        previous, bottle = bottle, name
+        try:
+            ensure_prefix()
+        except BaseException:
+            shutil.rmtree(str(target), ignore_errors=True)
+            raise
+        finally:
+            bottle = previous
+    else:
+        # Copy beside the target, so a failed copy never looks like a bottle.
+        with tempfile.TemporaryDirectory(dir=str(config.HOME)) as tmp:
+            copy = Path(tmp) / "bottle"
+            # -c shares unchanged data on APFS; links are kept as links.
+            if subprocess.call(["/bin/cp", "-cRp", str(source), str(copy)]):
+                raise MswError("could not copy %s" % source)
+            copy.rename(target)
+    print("Added bottle %s." % name)
+
+
+def list_bottles():
+    for name in bottles():
+        print("%s\t%s" % (name, prefix(name)))
 
 
 def environment():
@@ -160,6 +235,158 @@ def setup_dxvk():
     patch_d3d10core(libs / "x86_64-windows" / "d3d10core.dll")
     (engine_dir() / "dxvk-version").write_text(DXVK_FILE + "\n")
     part.unlink()
+
+
+def patch_wineserver(path):
+    """Tell Windows programs that UAC is off, as it is under Wine.
+
+    Wine runs everything as administrator but labels it "Limited", which means
+    UAC is on. Per-user installers such as Google's then try to drop their
+    admin rights and fail. This changes the label to "Default".
+    """
+    data = path.read_bytes()
+    # token_create_admin(TRUE, -1, TokenElevationTypeLimited, 1)
+    limited = bytes.fromhex("bf01000000" "beffffffff" "ba03000000"
+                            "b901000000" "e8")
+    if data.count(limited) != 1:
+        return
+    default = limited.replace(b"\xba\x03", b"\xba\x01")
+    # Replace the file rather than write into it: it may be running.
+    new = path.with_name("wineserver.new")
+    try:
+        new.write_bytes(data.replace(limited, default))
+        shutil.copymode(str(path), str(new))
+        subprocess.run(["/usr/bin/codesign", "--force", "--sign", "-",
+                        str(new)], stderr=subprocess.DEVNULL, check=True)
+        os.replace(str(new), str(path))
+    finally:
+        if new.exists():
+            new.unlink()
+
+
+# Wine's COM type-library marshaler (rpcrt4, ndr_typelib.c) rejects wide-string
+# parameters, VT_LPWSTR. Each site below only reported "unhandled type", and now
+# handles that type first: its size is one pointer; as a parameter it must be
+# freed; and its format is a unique pointer to a wide string (12 08 25 5c).
+# The short i386 entries drop relocations inside the replaced code.
+# Entries are: file offset, original bytes, new bytes.
+RPCRT4_PATCHES = {
+    "i386-windows": [
+        (139277,
+         "f605f87006100174ee83ec1489742410c744240cc2e10410c7442408"
+         "d5e10410c7042400000000e8a7eeffff31c083c414ebc4",
+         "83fe1f0f85eeffffffc745f404000000b804000000e9d1ffffffcccc"
+         "cccccccccccccccccccccccccccccccccccccccccccccc"),
+        (139628,
+         "f605f8700610010f84c90000000fb7460483ec1489442410c744240c"
+         "c2e10410c7442408e9e10410c7042400000000e840edffffb8014000"
+         "8083c414e995000000",
+         "66837e041f0f85cb0000008b451880080231c0e9be000000cccccccc"
+         "cccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+         "cccccccccccccccccc"),
+        (140645,
+         "f605f870061001742a0fb7430483ec1489442410c744240cc2e10410"
+         "c744240838e20410c7042400000000e84be9ffff83c414",
+         "66837b041f0f85280000008b0785f67407c704061208255c8d4804e9"
+         "32020000cccccccccccccccccccccccccccccccccccccc"),
+        (458496,
+         "0f3021302930",
+         "000000000000"),
+        (458512,
+         "6e3188319031",
+         "000000000000"),
+        (458548,
+         "67357d358535",
+         "000000000000"),
+    ],
+    "x86_64-windows": [
+        (142172,
+         "f605d5e50400010f843101000044894c24204c8d05dbda02004c8d0d"
+         "bcda020031c9e84debffff31c0e910010000",
+         "4183f91f0f8534010000c744242c08000000b808000000e916010000"
+         "cccccccccccccccccccccccccccccccccccc"),
+        (142885,
+         "f6050ce30400010f84c60000000fb74308894424204c8d0527d80200"
+         "4c8d0df0d7020031c9e881e8ffffb801400080e99f000000",
+         "66837b081f0f85c800000041800f0231c0e9bd000000cccccccccccc"
+         "cccccccccccccccccccccccccccccccccccccccccccccccc"),
+        (143940,
+         "f605edde040001741e410fb74608894424204c8d056bd402004c8d0d"
+         "d4d3020031c9e865e4ffff",
+         "6641837e081f0f851b000000488b064885ff7407c704071208255c48"
+         "8d4804e98a020000cccccc"),
+    ],
+}
+
+
+def patch_rpcrt4(path, patches):
+    """Let COM pass wide strings to other programs, or do nothing.
+
+    Applies only to the exact build the offsets were made for.
+    """
+    data = bytearray(path.read_bytes())
+    for offset, old, new in patches:
+        old, new = bytes.fromhex(old), bytes.fromhex(new)
+        if data[offset:offset + len(old)] != old:
+            return
+        data[offset:offset + len(old)] = new
+    new = path.with_name("rpcrt4.new")
+    new.write_bytes(bytes(data))
+    os.replace(str(new), str(path))
+
+
+def patch_engine():
+    """Fix what per-user installers such as Google's need from Wine."""
+    server = Path(tool("wineserver"))
+    patch_wineserver(server)
+    libs = server.parent.parent / "lib" / "wine"
+    for arch, patches in RPCRT4_PATCHES.items():
+        path = libs / arch / "rpcrt4.dll"
+        if path.exists():
+            patch_rpcrt4(path, patches)
+
+
+def link_user_classes(user, system):
+    """Make HKCU\\Software\\Classes a link to the one in HKLM.
+
+    Windows looks up COM classes in both; Wine only in HKLM, so it misses the
+    servers of programs installed for one user. Returns the new contents of
+    user.reg and system.reg, or None if there is nothing to do.
+    """
+    head, *sections = re.split(rb"(?m)^(?=\[)", user)
+    root = b"[Software\\\\Classes]"
+    kept, moved = [], []
+    for section in sections:
+        if section.startswith(root):
+            if b"\n#link" in section:
+                return None
+            moved.append(section)
+        elif section.startswith(root[:-1] + b"\\\\"):
+            moved.append(section)
+        else:
+            kept.append(section)
+    target = "\\Registry\\Machine\\Software\\Classes".encode("utf-16-le")
+    link = root + b' 0\n#link\n"SymbolicLinkValue"=hex(6):' + \
+        ",".join("%02x" % b for b in target).encode() + b"\n\n"
+    return (head + link + b"".join(kept),
+            system.rstrip(b"\n") + b"\n\n" + b"".join(moved))
+
+
+def fix_user_classes():
+    # Wine rewrites these files when it exits, so only touch them while it is
+    # not running; otherwise the next start does it.
+    if subprocess.call([tool("wineserver"), "-k0"], env=environment(),
+                       stderr=subprocess.DEVNULL) == 0:
+        return
+    files = [prefix() / "system.reg", prefix() / "user.reg"]
+    changed = link_user_classes(files[1].read_bytes(), files[0].read_bytes())
+    if not changed:
+        return
+    # system.reg first: if this stops halfway, no setting is lost.
+    for path, data in zip(files, reversed(changed)):
+        new = path.with_name(path.name + ".new")
+        new.write_bytes(data)
+        os.replace(str(new), str(path))
 
 
 def font_registry():
@@ -278,8 +505,9 @@ def setup():
 
 def ensure_prefix():
     """Create MSW's Windows C: drive on first use."""
-    tool("wine")
+    patch_engine()
     if ready():
+        fix_user_classes()
         return
     config.HOME.mkdir(mode=0o700, parents=True, exist_ok=True)
     print("Setting up Windows support (first run only, a few minutes)...",
@@ -292,6 +520,7 @@ def ensure_prefix():
     if not ready():
         raise MswError("Wine could not set up. Apple silicon Macs need "
                        "Rosetta: softwareupdate --install-rosetta")
+    fix_user_classes()
 
 
 def windows_command(args, exact=False):
@@ -328,6 +557,48 @@ def stop():
         subprocess.call([tool("wineserver"), "-k"], env=environment())
 
 
+def stop_all():
+    for name in bottles():
+        select_bottle(name)
+        stop()
+
+
+def setup_drivers():
+    """Install what programs usually mean by "drivers" under Wine.
+
+    Windows hardware drivers (.sys, .inf) cannot work here: macOS drives the
+    hardware. Programs need the graphics layer and Microsoft's runtimes.
+    """
+    tool("wine")
+    print("MSW will install into the bottle \"%s\":" % bottle)
+    if not dxvk_installed():
+        print("  DXVK-macOS, for Direct3D 11 (3 MB, shared by all bottles)\n"
+              "    " + DXVK_URL + DXVK_FILE)
+    print("  Visual C++ runtimes from Microsoft (about 40 MB)")
+    for url in RUNTIMES:
+        print("    " + url)
+    print("Windows hardware drivers (.sys, .inf) cannot be used on a Mac.")
+    if input("Download and install? [y/N] ").strip().lower() != "y":
+        raise MswError("cancelled")
+    setup_dxvk()
+    ensure_prefix()
+    with tempfile.TemporaryDirectory(dir=str(config.HOME)) as tmp:
+        for url in RUNTIMES:
+            path = Path(tmp) / url.rsplit("/", 1)[1]
+            if subprocess.call(["/usr/bin/curl", "-fL", "--progress-bar",
+                                "--proto", "=https", "-o", str(path), url]):
+                raise MswError("could not download " + url)
+            code = subprocess.call([tool("wine"), str(path), "/install",
+                                    "/quiet", "/norestart"],
+                                   env=environment())
+            # Wine passes on the low byte of Windows exit codes:
+            # 3010 (restart needed) and 1638 (newer version present).
+            if code not in (0, 3010 & 255, 1638 & 255):
+                raise MswError("%s failed (code %d)" % (path.name, code))
+        subprocess.call([tool("wineserver"), "-w"], env=environment())
+    print("Drivers installed.")
+
+
 def windows_path(path):
     """Wine shows the whole Mac file system as drive Z:."""
     return "Z:" + os.path.realpath(path).replace("/", "\\")
@@ -337,6 +608,7 @@ def status():
     print("Engine:          %s" % ("Wine %s" % ENGINE_VERSION
                                    if find_tool("wine")
                                    else "not installed (msw --setup)"))
+    print("Bottle:          %s" % bottle)
     print("Windows folder:  %s" %
           (prefix() / "drive_c" if ready() else "created on first run"))
 
@@ -344,9 +616,9 @@ def status():
 def unregister():
     if not prefix().exists():
         raise MswError("nothing to remove")
-    print("This permanently deletes MSW's Windows C: drive, including "
-          "installed programs\nand anything they saved there:\n  %s"
-          % prefix())
+    print("This permanently deletes the Windows C: drive of the bottle "
+          "\"%s\",\nincluding installed programs and anything they saved there:\n  %s"
+          % (bottle, prefix()))
     if input("Type 'delete' to continue: ").strip() != "delete":
         raise MswError("cancelled")
     stop()

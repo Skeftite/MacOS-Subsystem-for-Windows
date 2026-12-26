@@ -14,6 +14,13 @@ struct Program: Identifiable {
 
 final class Model: ObservableObject {
     static let shared = Model()
+    @Published var bottles = ["default"]
+    @Published var bottle = UserDefaults.standard.string(forKey: "bottle") ?? "default" {
+        didSet {
+            UserDefaults.standard.set(bottle, forKey: "bottle")
+            if bottle != oldValue { refresh() }
+        }
+    }
     @Published var installed: [Program] = []
     @Published var recent: [Program] = []
     @Published var message = ""
@@ -31,8 +38,17 @@ final class Model: ObservableObject {
         hasEngine = ((try? files.contentsOfDirectory(atPath: engine.path)) ?? [])
             .contains { $0.hasSuffix(".app") }
 
+        let folder = mswHome.appendingPathComponent("bottles")
+        bottles = ["default"] + ((try? files.contentsOfDirectory(atPath: folder.path)) ?? [])
+            .filter { $0.range(of: "^[A-Za-z0-9][A-Za-z0-9 _-]{0,39}$", options: .regularExpression) != nil
+                && files.fileExists(atPath: folder.appendingPathComponent("\($0)/system.reg").path) }
+            .sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
+        if !bottles.contains(bottle) { bottle = "default" }
+
         // Installers leave Start Menu shortcuts: those are the installed apps.
-        let drive = mswHome.appendingPathComponent("prefix/drive_c")
+        let drive = (bottle == "default"
+            ? mswHome.appendingPathComponent("prefix") : folder.appendingPathComponent(bottle))
+            .appendingPathComponent("drive_c")
         var menus = [drive.appendingPathComponent("ProgramData/Microsoft/Windows/Start Menu/Programs")]
         let users = drive.appendingPathComponent("users")
         for user in (try? files.contentsOfDirectory(atPath: users.path)) ?? [] {
@@ -78,7 +94,7 @@ final class Model: ObservableObject {
             UserDefaults.standard.set(Array(([url.path] + list).prefix(8)), forKey: "recent")
         }
         message = "Đang chạy \(url.lastPathComponent)… (lần đầu có thể mất vài phút)"
-        msw([url.path], folder: url.deletingLastPathComponent()) { error in
+        msw(["--bottle", bottle, url.path], folder: url.deletingLastPathComponent()) { error in
             self.message = error ?? "\(url.lastPathComponent) đã đóng."
         }
     }
@@ -97,6 +113,58 @@ final class Model: ObservableObject {
             self.busy = false
             self.message = error ?? "Đã cài engine."
             self.refresh()
+        }
+    }
+
+    func addBottle() {
+        let alert = NSAlert()
+        alert.messageText = "Thêm bottle"
+        alert.informativeText = "Mỗi bottle là một ổ C: riêng. Tạo bottle trống, " +
+            "hoặc chép một bottle Wine/CrossOver có sẵn."
+        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 240, height: 24))
+        field.placeholderString = "Tên (chữ không dấu, số, - hoặc _)"
+        alert.accessoryView = field
+        alert.window.initialFirstResponder = field
+        alert.addButton(withTitle: "Tạo mới")
+        alert.addButton(withTitle: "Chép từ thư mục…")
+        alert.addButton(withTitle: "Huỷ")
+        let answer = alert.runModal()
+        guard answer != .alertThirdButtonReturn else { return }
+        let name = field.stringValue.trimmingCharacters(in: .whitespaces)
+        guard !name.isEmpty else { message = "Bottle cần có tên."; return }
+        var arguments = ["--add-bottle", name]
+        if answer == .alertSecondButtonReturn {
+            let panel = NSOpenPanel()
+            panel.title = "Chọn thư mục bottle (có drive_c bên trong)"
+            panel.canChooseDirectories = true
+            panel.canChooseFiles = false
+            panel.showsHiddenFiles = true
+            guard panel.runModal() == .OK, let url = panel.url else { return }
+            arguments.append(url.path)
+        }
+        busy = true
+        message = "Đang thêm bottle \(name)… (có thể mất vài phút)"
+        msw(arguments) { error in
+            self.busy = false
+            self.message = error ?? "Đã thêm bottle \(name)."
+            self.refresh()
+            if error == nil { self.bottle = name }
+        }
+    }
+
+    func setupDrivers() {
+        let alert = NSAlert()
+        alert.messageText = "Cài driver cho bottle “\(bottle)”?"
+        alert.informativeText = "Tải Visual C++ runtime từ Microsoft (khoảng 40 MB) và DXVK nếu còn thiếu. " +
+            "Driver phần cứng của Windows (.sys, .inf) không dùng được trên Mac."
+        alert.addButton(withTitle: "Tải và cài")
+        alert.addButton(withTitle: "Huỷ")
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        busy = true
+        message = "Đang cài driver…"
+        msw(["--bottle", bottle, "--drivers"], input: "y\n") { error in
+            self.busy = false
+            self.message = error ?? "Đã cài driver."
         }
     }
 
@@ -128,7 +196,8 @@ final class Model: ObservableObject {
             try? FileManager.default.removeItem(at: log)
             let error = text.split(separator: "\n").last { $0.hasPrefix("msw: ") }
             DispatchQueue.main.async {
-                done(finished.terminationStatus == 0 ? nil : error.map(String.init))
+                done(finished.terminationStatus == 0 ? nil
+                     : error.map(String.init) ?? "Đã kết thúc với mã \(finished.terminationStatus).")
                 self.refresh()
             }
         }
@@ -158,6 +227,17 @@ struct ContentView: View {
             .background(RoundedRectangle(cornerRadius: 12)
                 .strokeBorder(model.dropping ? Color.accentColor : .secondary.opacity(0.4),
                               style: StrokeStyle(lineWidth: 2, dash: [7])))
+
+            HStack {
+                Picker("Bottle", selection: $model.bottle) {
+                    ForEach(model.bottles, id: \.self) { Text($0 == "default" ? "Mặc định" : $0).tag($0) }
+                }
+                .fixedSize()
+                Button("Thêm bottle…") { model.addBottle() }
+                Spacer()
+                Button("Cài driver…") { model.setupDrivers() }
+            }
+            .disabled(model.busy || !model.hasEngine)
 
             List {
                 Section("Đã cài") {

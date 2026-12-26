@@ -22,8 +22,15 @@ Run Windows files on your Mac (with Wine):
   msw --status               show the engine and the Windows folder
   msw --shutdown             stop all running Windows programs
   msw --path FILE            print the Windows path of a Mac file
+  msw --drivers              install DXVK and the Visual C++ runtimes
   msw --unregister           delete MSW's Windows C: drive
   msw --version | --help
+
+Bottles are separate Windows C: drives:
+  msw --bottles              list them
+  msw --add-bottle NAME [FOLDER]
+                             create one, or copy a Wine or CrossOver bottle
+  msw --bottle NAME ...      use that bottle for any command above
 
 Full Windows in a virtual machine instead: put --vm first.
 
@@ -180,6 +187,12 @@ def cmd_start(args, gui=False):
 
 def dispatch_wine(args):
     """The default engine."""
+    chosen = args[:1] == ["--bottle"]
+    if chosen:
+        if len(args) < 2:
+            raise MswError("usage: msw --bottle NAME [command...]")
+        wine.select_bottle(args[1])
+        args = args[2:]
     name, rest = (args[0], args[1:]) if args else (None, [])
     if name in ("--help", "-h"):
         print(USAGE, end="")
@@ -191,10 +204,18 @@ def dispatch_wine(args):
         if len(rest) != 1:
             raise MswError("usage: msw --fonts WINDOWS.iso")
         wine.setup_fonts(rest[0])
+    elif name == "--drivers":
+        wine.setup_drivers()
+    elif name == "--bottles":
+        wine.list_bottles()
+    elif name == "--add-bottle":
+        if len(rest) not in (1, 2):
+            raise MswError("usage: msw --add-bottle NAME [FOLDER]")
+        wine.add_bottle(*rest)
     elif name == "--status":
         wine.status()
     elif name in ("--shutdown", "--terminate"):
-        wine.stop()
+        wine.stop() if chosen else wine.stop_all()
     elif name == "--path":
         if len(rest) != 1:
             raise MswError("usage: msw --path FILE")
