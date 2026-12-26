@@ -104,6 +104,7 @@ C: drive in `~/.msw/prefix`.
 | `msw --setup` | download the Windows engine |
 | `msw --fonts ISO` | install the Segoe fonts from a Windows ISO |
 | `msw --drivers` | install DXVK and Microsoft's Visual C++ runtimes |
+| `msw --curl` | install curl, which Wine lacks, from [curl.se](https://curl.se/windows/) |
 | `msw --bottles` | list bottles (separate Windows C: drives) |
 | `msw --add-bottle NAME [FOLDER]` | create a bottle, or copy a Wine or CrossOver one |
 | `msw --bottle NAME ...` | use that bottle for any of these commands |
