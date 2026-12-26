@@ -10,6 +10,10 @@ struct Program: Identifiable {
     let url: URL
     var id: String { url.path }
     var name: String { url.deletingPathExtension().lastPathComponent }
+    /// For programs without an icon of their own.
+    var defaultIcon: NSImage? {
+        Bundle.main.image(forResource: url.pathExtension.lowercased() == "msi" ? "msi" : "exe")
+    }
 }
 
 final class Model: ObservableObject {
@@ -330,7 +334,7 @@ struct ProgramTile: View {
         Button(action: run) {
             VStack(spacing: 6) {
                 Group {
-                    if let icon {
+                    if let icon = icon ?? program.defaultIcon {
                         Image(nsImage: icon).resizable().interpolation(.high).scaledToFit()
                     } else {
                         Image(systemName: "app.dashed").resizable().scaledToFit()
@@ -361,6 +365,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     // Files opened from Finder with "Open With > MSW".
     func application(_ application: NSApplication, open urls: [URL]) {
         urls.forEach { Model.shared.open($0) }
+    }
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        // macOS gives .exe files to the Wine inside MSW's own engine, which shows
+        // its icon and opens them outside any bottle. Leave any other app alone.
+        guard let type = UTType(filenameExtension: "exe"),
+              let current = NSWorkspace.shared.urlForApplication(toOpen: type),
+              current.path.hasPrefix(mswHome.appendingPathComponent("engine").path + "/") else { return }
+        NSWorkspace.shared.setDefaultApplication(at: Bundle.main.bundleURL, toOpen: type) { _ in }
     }
     func applicationWillTerminate(_ notification: Notification) { TerminalController.closeAll() }
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
