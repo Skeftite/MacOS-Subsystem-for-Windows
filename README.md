@@ -30,6 +30,20 @@ To use `msw` from any folder:
 ln -s "$PWD/msw" /opt/homebrew/bin/msw
 ```
 
+`--setup` also installs
+[DXVK-macOS](https://github.com/Gcenx/DXVK-macOS) (3 MB), which many
+Direct3D 11 programs need. Wine's original DLLs are kept in
+`~/.msw/engine-originals`.
+
+For the Windows 11 look, copy the Segoe fonts from a Windows ISO you have
+(needs `brew install sevenzip`):
+
+```
+./msw --fonts ~/path/to/Windows11.iso
+```
+
+Those fonts are Microsoft's and are licensed for use with Windows.
+
 The first program you run takes a few minutes, while MSW creates its Windows
 C: drive in `~/.msw/prefix`.
 
@@ -39,6 +53,7 @@ C: drive in `~/.msw/prefix`.
 | --- | --- |
 | `msw -e PROGRAM` | run a Windows program without going through `cmd` |
 | `msw --setup` | download the Windows engine |
+| `msw --fonts ISO` | install the Segoe fonts from a Windows ISO |
 | `msw --status` | show the engine and the Windows folder |
 | `msw --shutdown` | stop all running Windows programs |
 | `msw --path FILE` | print the Windows path of a Mac file |
