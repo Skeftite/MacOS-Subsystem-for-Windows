@@ -53,6 +53,15 @@ size, and dropping a file types its Windows path.
   open a new tab to use the new size.
 - Wine's console shows emoji as `��`.
 
+### Keyboard
+
+In Windows programs the left ⌘ is Ctrl, so ⌘C and ⌘V copy and paste. The right
+⌘ is Alt. To make both Alt again, run this and restart the program:
+
+```
+msw -e reg add "HKCU\Software\Wine\Mac Driver" /v LeftCommandIsCtrl /d n /f
+```
+
 ## Setup
 
 ```

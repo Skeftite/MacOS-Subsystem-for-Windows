@@ -417,8 +417,67 @@ KERNELBASE_PATCHES = {
 }
 
 
+# Wine looks at the Mac clipboard only when a program reads the clipboard, and at
+# most every 2 seconds. It does not look when a program asks for the clipboard's
+# sequence number (win32u, NtUserGetClipboardSequenceNumber). Chromium compares
+# that number before and after reading, so a paste soon after copying on the Mac
+# gave the previous text, and images and files were dropped. The win32u patch
+# calls user_driver->pUpdateClipboard first, in place of a trace message; the
+# winemac patch changes the 2 seconds to 0.1.
+CLIPBOARD_PATCHES = {
+    "win32u.so": [
+        (36654,
+         "0f57c00f298550ffffff0f2945800f298570ffffff0f298560ffffffc785"
+         "50ffffffd9000000c7459000000000488dbd50ffffffe85c5314004189c6"
+         "85c0740f4489f7e84951140089c7e84851140031db4585f675068b9d64ff"
+         "fffff60507d91a0008741d488d15c7f81400488d0de1f81400bf03000000"
+         "4189d831c0e8c0edffff",
+         "488d0523dd1a00488b00ff90980300000f57c00f298550ffffff0f294580"
+         "0f298570ffffff0f298560ffffffc78550ffffffd9000000c74590000000"
+         "00488dbd50ffffffe84c5314004189c685c0740f4489f7e83951140089c7"
+         "e83851140031db4585f675068b9d64ffffffeb14cccccccccccccccccccc"
+         "cccccccccccccccccccc"),
+    ],
+    "winemac.so": [
+        (6054, "3dd0070000", "3d64000000"),      # update_clipboard
+        (8317, "81fad1070000", "81fa65000000"),  # request_clipboard_update
+    ],
+}
+
+# Wine can freeze a program that uses windows from two threads, as Electron does
+# with --in-process-gpu. One thread draws a window: it holds win32u's window
+# lock and waits for the Mac driver's (win_data_mutex). Another places a window:
+# it holds the driver's lock and waits for win32u's. Drawing needs the driver's
+# lock only to hide an old 3D view, so it now skips that while the lock is busy;
+# the next drawing does it. The new code is in unused space after __unwind_info.
+FREEZE_PATCHES = {
+    "winemac.so": [
+        # import trylock, not mutexattr_destroy
+        (376595,
+         "5f707468726561645f6d75746578617474725f64657374726f790090"
+         "00",
+         "5f707468726561645f6d757465785f7472796c6f636b009000000000"
+         "00"),
+        # its only call
+        (242452,
+         "e8a8100000",
+         "0f1f440000"),
+        # macdrv_surface_flush
+        (213833,
+         "e812140000",
+         "e8f2700100"),
+        # try_get_win_data
+        (308288,
+         "00000000000000000000000000000000000000000000000000000000"
+         "000000000000000000000000000000000000000000000000",
+         "534889fb488d3d2dc90000e8710fffff85c0751c4889dfe804a3feff"
+         "4889c3488d3d12c90000e8500fffff4889d85bc331c05bc3"),
+    ],
+}
+
+
 def patch_dll(path, patches):
-    """Change the bytes of a Wine DLL, or do nothing.
+    """Change the bytes of a Wine library, or do nothing.
 
     Applies only to the exact build the offsets were made for.
     """
@@ -429,8 +488,16 @@ def patch_dll(path, patches):
             return
         data[offset:offset + len(old)] = new
     new = path.with_name(path.name + ".new")
-    new.write_bytes(bytes(data))
-    os.replace(str(new), str(path))
+    try:
+        new.write_bytes(bytes(data))
+        shutil.copymode(str(path), str(new))
+        if path.suffix == ".so":  # a Mac library: macOS checks its signature
+            subprocess.run(["/usr/bin/codesign", "--force", "--sign", "-",
+                            str(new)], stderr=subprocess.DEVNULL, check=True)
+        os.replace(str(new), str(path))
+    finally:
+        if new.exists():
+            new.unlink()
 
 
 def patch_engine():
@@ -443,6 +510,11 @@ def patch_engine():
                         ("kernelbase.dll", KERNELBASE_PATCHES)):
         for arch, patches in table.items():
             path = libs / arch / name
+            if path.exists():
+                patch_dll(path, patches)
+    for table in (CLIPBOARD_PATCHES, FREEZE_PATCHES):
+        for name, patches in table.items():
+            path = libs / "x86_64-unix" / name
             if path.exists():
                 patch_dll(path, patches)
 
@@ -488,6 +560,25 @@ def fix_user_classes():
         new = path.with_name(path.name + ".new")
         new.write_bytes(data)
         os.replace(str(new), str(path))
+
+
+def fix_command_key():
+    """Make the left Command key Ctrl, so that Cmd+C and Cmd+V work.
+
+    Wine sends both Command keys as Alt. The right one stays Alt, for menus and
+    shortcuts. A choice already made in the registry is kept.
+    """
+    if b'"LeftCommandIsCtrl"=' in (prefix() / "user.reg").read_bytes():
+        return
+    key = "HKCU\\Software\\Wine\\Mac Driver"
+    reg = [tool("wine"), "reg"]
+    quiet = dict(env=environment(), stdin=subprocess.DEVNULL,
+                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    # Wine saves user.reg with a delay, so ask it too.
+    if subprocess.call(reg + ["query", key, "/v", "LeftCommandIsCtrl"],
+                       **quiet):
+        subprocess.call(reg + ["add", key, "/v", "LeftCommandIsCtrl",
+                               "/d", "y", "/f"], **quiet)
 
 
 def font_registry():
@@ -609,6 +700,7 @@ def ensure_prefix():
     patch_engine()
     if ready():
         fix_user_classes()
+        fix_command_key()
         return
     config.HOME.mkdir(mode=0o700, parents=True, exist_ok=True)
     print("Setting up Windows support (first run only, a few minutes)...",
@@ -622,6 +714,7 @@ def ensure_prefix():
         raise MswError("Wine could not set up. Apple silicon Macs need "
                        "Rosetta: softwareupdate --install-rosetta")
     fix_user_classes()
+    fix_command_key()
 
 
 def electron_switch(program, args):

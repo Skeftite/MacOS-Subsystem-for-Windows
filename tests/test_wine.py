@@ -98,10 +98,58 @@ class EngineTests(unittest.TestCase):
             wine.patch_dll(path, patches)
             self.assertEqual(path.read_bytes(), b"\0\xaa\xbb\0\xdd")
         for table in (wine.RPCRT4_PATCHES, wine.WINHTTP_PATCHES,
-                      wine.KERNELBASE_PATCHES):
+                      wine.KERNELBASE_PATCHES, wine.CLIPBOARD_PATCHES,
+                      wine.FREEZE_PATCHES):
             for patches in table.values():
                 for _, old, new in patches:
                     self.assertEqual(len(old), len(new))
+
+    def test_patches_of_one_file_do_not_overlap(self):
+        # Each table is applied only if all its original bytes are there.
+        spans = sorted((offset, offset + len(old) // 2)
+                       for table in (wine.CLIPBOARD_PATCHES,
+                                     wine.FREEZE_PATCHES)
+                       for offset, old, _ in table.get("winemac.so", []))
+        for (_, end), (start, _) in zip(spans, spans[1:]):
+            self.assertLessEqual(end, start)
+
+    def test_signs_patched_mac_libraries(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "win32u.so"
+            path.write_bytes(b"\x01\x02\x03")
+            path.chmod(0o755)
+            with mock.patch.object(wine.subprocess, "run") as run:
+                wine.patch_dll(path, [(1, "02", "09")])
+                wine.patch_dll(path, [(1, "02", "09")])  # already done
+            self.assertEqual(run.call_count, 1)
+            self.assertEqual(run.call_args[0][0][0], "/usr/bin/codesign")
+            self.assertEqual(path.read_bytes(), b"\x01\x09\x03")
+            self.assertTrue(os.access(str(path), os.X_OK))
+            # A library that cannot be signed must not replace the working one.
+            with mock.patch.object(
+                    wine.subprocess, "run",
+                    side_effect=subprocess.CalledProcessError(1, "codesign")):
+                with self.assertRaises(subprocess.CalledProcessError):
+                    wine.patch_dll(path, [(1, "09", "05")])
+            self.assertEqual(path.read_bytes(), b"\x01\x09\x03")
+            self.assertEqual(len(list(Path(d).iterdir())), 1)
+
+    def test_command_key_becomes_ctrl_unless_already_chosen(self):
+        with tempfile.TemporaryDirectory() as d, \
+                mock.patch.object(wine, "prefix", lambda: Path(d)), \
+                mock.patch.object(wine, "tool", lambda name: name), \
+                mock.patch.object(wine, "environment", dict), \
+                mock.patch.object(wine.subprocess, "call",
+                                  return_value=1) as call:
+            reg = Path(d) / "user.reg"
+            reg.write_bytes(b"")
+            wine.fix_command_key()
+            self.assertEqual([c[0][0][2] for c in call.call_args_list],
+                             ["query", "add"])
+            call.reset_mock()
+            reg.write_bytes(b'"LeftCommandIsCtrl"="n"\n')
+            wine.fix_command_key()
+            call.assert_not_called()
 
     def test_links_user_classes_and_keeps_their_contents(self):
         classes = b"[Software\\\\Classes] 1\n#time=1\n\n"
