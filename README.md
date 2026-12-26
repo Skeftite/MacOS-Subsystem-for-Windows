@@ -13,6 +13,24 @@ msw "dir | findstr txt"  # quote pipes so Windows gets them
 MSW uses Wine, so there is no virtual machine and no Windows to install. It
 keeps its own copy of Wine in `~/.msw`; CrossOver is not needed.
 
+## Install with Homebrew
+
+```
+brew tap skeftite/msw https://github.com/Skeftite/MacOS-Subsystem-for-Windows
+brew trust --formula skeftite/msw/msw
+brew install skeftite/msw/msw
+msw --setup
+```
+
+This builds MSW on your Mac, in about a minute. Then `msw` opens a Windows
+terminal, and `open $(brew --prefix msw)/MSW.app` opens the app. Homebrew asks
+for `brew trust` because this is not one of its own formulae.
+
+Removing it with `brew uninstall msw` keeps the engine and your C: drive in
+`~/.msw`.
+
+For a new release, update `url`, `version` and `sha256` in `Formula/msw.rb`.
+
 ## The app
 
 `MSW.app` does the same without the terminal: drag in or choose an `.exe` or
@@ -46,7 +64,7 @@ This asks first, then downloads Wine 11.23 (about 226 MB) from
 checks its SHA-256. It is a community build that Apple has not notarised.
 Apple silicon Macs also need Rosetta.
 
-To use `msw` from any folder:
+To use `msw` from any folder (Homebrew already does this):
 
 ```
 ln -s "$PWD/msw" /opt/homebrew/bin/msw
