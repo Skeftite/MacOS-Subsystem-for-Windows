@@ -76,19 +76,20 @@ class EngineTests(unittest.TestCase):
             self.assertEqual(path.read_bytes(), call * 2)
             self.assertEqual(os.listdir(d), ["wineserver"])
 
-    def test_rpcrt4_patch_needs_every_byte_to_match(self):
+    def test_dll_patch_needs_every_byte_to_match(self):
         patches = [(1, "aabb", "0102"), (4, "cc", "03")]
         with tempfile.TemporaryDirectory() as d:
             path = Path(d) / "rpcrt4.dll"
             path.write_bytes(b"\0\xaa\xbb\0\xcc")
-            wine.patch_rpcrt4(path, patches)
+            wine.patch_dll(path, patches)
             self.assertEqual(path.read_bytes(), b"\0\1\2\0\3")
             path.write_bytes(b"\0\xaa\xbb\0\xdd")
-            wine.patch_rpcrt4(path, patches)
+            wine.patch_dll(path, patches)
             self.assertEqual(path.read_bytes(), b"\0\xaa\xbb\0\xdd")
-        for patches in wine.RPCRT4_PATCHES.values():
-            for _, old, new in patches:
-                self.assertEqual(len(old), len(new))
+        for table in (wine.RPCRT4_PATCHES, wine.WINHTTP_PATCHES):
+            for patches in table.values():
+                for _, old, new in patches:
+                    self.assertEqual(len(old), len(new))
 
     def test_links_user_classes_and_keeps_their_contents(self):
         classes = b"[Software\\\\Classes] 1\n#time=1\n\n"

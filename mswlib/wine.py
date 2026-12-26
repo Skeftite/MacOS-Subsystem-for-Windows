@@ -319,8 +319,26 @@ RPCRT4_PATCHES = {
 }
 
 
-def patch_rpcrt4(path, patches):
-    """Let COM pass wide strings to other programs, or do nothing.
+# Wine's winhttp returns a connection to its pool before reading the end of a
+# compressed reply, and then takes unread data as a sign that the connection is
+# healthy. The next request reads that leftover as its own reply and fails with
+# ERROR_WINHTTP_INVALID_SERVER_RESPONSE (0x2f78). In netconn_is_alive, make
+# unread data mean "open a new connection": the first entry covers HTTPS, the
+# second plain HTTP.
+WINHTTP_PATCHES = {
+    "i386-windows": [
+        (19345, "0f85bb000000", "0f85f1000000"),
+        (19514, "83ff01", "83ff7f"),
+    ],
+    "x86_64-windows": [
+        (20759, "0f85c9000000", "0f8500010000"),
+        (20942, "83ff01", "83ff7f"),
+    ],
+}
+
+
+def patch_dll(path, patches):
+    """Change the bytes of a Wine DLL, or do nothing.
 
     Applies only to the exact build the offsets were made for.
     """
@@ -330,7 +348,7 @@ def patch_rpcrt4(path, patches):
         if data[offset:offset + len(old)] != old:
             return
         data[offset:offset + len(old)] = new
-    new = path.with_name("rpcrt4.new")
+    new = path.with_name(path.name + ".new")
     new.write_bytes(bytes(data))
     os.replace(str(new), str(path))
 
@@ -340,10 +358,12 @@ def patch_engine():
     server = Path(tool("wineserver"))
     patch_wineserver(server)
     libs = server.parent.parent / "lib" / "wine"
-    for arch, patches in RPCRT4_PATCHES.items():
-        path = libs / arch / "rpcrt4.dll"
-        if path.exists():
-            patch_rpcrt4(path, patches)
+    for name, table in (("rpcrt4.dll", RPCRT4_PATCHES),
+                        ("winhttp.dll", WINHTTP_PATCHES)):
+        for arch, patches in table.items():
+            path = libs / arch / name
+            if path.exists():
+                patch_dll(path, patches)
 
 
 def link_user_classes(user, system):
