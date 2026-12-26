@@ -76,6 +76,17 @@ class EngineTests(unittest.TestCase):
             self.assertEqual(path.read_bytes(), call * 2)
             self.assertEqual(os.listdir(d), ["wineserver"])
 
+    def test_electron_apps_draw_in_their_own_process(self):
+        with tempfile.TemporaryDirectory() as d:
+            app = os.path.join(d, "App.exe")
+            open(app, "w").close()
+            self.assertEqual(wine.windows_command([app, "x"]), [app, "x"])
+            open(os.path.join(d, "chrome_100_percent.pak"), "w").close()
+            self.assertEqual(wine.windows_command([app, "x"]),
+                             [app, "--in-process-gpu", "x"])
+            self.assertEqual(wine.windows_command([app, "--type=gpu-process"]),
+                             [app, "--type=gpu-process"])
+
     def test_dll_patch_needs_every_byte_to_match(self):
         patches = [(1, "aabb", "0102"), (4, "cc", "03")]
         with tempfile.TemporaryDirectory() as d:
@@ -86,7 +97,8 @@ class EngineTests(unittest.TestCase):
             path.write_bytes(b"\0\xaa\xbb\0\xdd")
             wine.patch_dll(path, patches)
             self.assertEqual(path.read_bytes(), b"\0\xaa\xbb\0\xdd")
-        for table in (wine.RPCRT4_PATCHES, wine.WINHTTP_PATCHES):
+        for table in (wine.RPCRT4_PATCHES, wine.WINHTTP_PATCHES,
+                      wine.KERNELBASE_PATCHES):
             for patches in table.values():
                 for _, old, new in patches:
                     self.assertEqual(len(old), len(new))

@@ -337,6 +337,86 @@ WINHTTP_PATCHES = {
 }
 
 
+# Chromium draws its windows from a separate GPU process. On a Mac, Wine can only
+# show what a window's own process draws, so Electron apps are blank. This makes
+# Wine start them with --in-process-gpu. Made from patches/kernelbase.c by
+# patches/build.py.
+KERNELBASE_PATCHES = {
+    "i386-windows": [
+        (376,
+         "358d0600",
+         "e38f0600"),
+        (299448,
+         "8b4528f74520c0010074",
+         "e9830b02009090909090"),
+        (433472,
+         "cc" * 675,
+         "e800000000588d885702000051ff7520ff75248d8853750200518d88"
+         "57740200518d881be8faff51ff75105756e82e00000083c42489c78b"
+         "4528f74520c0010074e93cf4fdffcccccccccccccccccccccccccccc"
+         "cccccccccccccccccccccccc5553575681ec540300008bbc24880300"
+         "008bb424840300008b8c2468030000648b2d300000008b4518894424"
+         "0831db4b31d20fb7045185c0742081fa7c0100000f84560100006689"
+         "44540c83f85c740583f82f750289d342ebd885db0f883a0100008d0c"
+         "5c83c10c31d283fa16740c0fbe0417668944510242ebef6683612e00"
+         "8d44240c50ff94247803000083f8ff0f840701000031db4b31d28b8c"
+         "246c03000089c889142466833c5100746c895c240431c983f9070f84"
+         "e00000000fb714480fbe5c0f164139da74e931c983f9110f84c70000"
+         "000fb714480fbe5c0f1d4139da74e98b5c240485db791e31c983f904"
+         "74140fb714480fbe5c0f2e4139da74ed8b5c2404eb038b1c248b1424"
+         "4283c0028b8c246c030000eb8a85db0f481c248b84248003000085c0"
+         "740ac1e615c1fe1f21c6eb068b45108b704885f6742666833e007420"
+         "31c083f81574510fb70c460fbe5407324039d174ed66833e008d7602"
+         "75f7ebd68b04248d044524000000506a00ff7424108b842484030000"
+         "ff1085c0741a89c631c039c374268b8c246c0300000fb70c4166890c"
+         "4640ebea8bb4246c03000089f081c4540300005e5f5b5dc38d045e31"
+         "c983f911740c0fbe540f1d6689144841ebef8b8c246c0300008b1424"
+         "39d3770c0fb704596689445e2243ebf03b8c247003000074ba516a00"
+         "ff7424108b842488030000ff10eba8cc6368726f6d655f3130305f70"
+         "657263656e742e70616b2d2d747970653d202d2d696e2d70726f6365"
+         "73732d677075202d2d20454c454354524f4e5f52554e5f41535f4e4f"
+         "44453d"),
+    ],
+    "x86_64-windows": [
+        (392,
+         "e6520700",
+         "f3550700"),
+        (333143,
+         "488bac2400060000",
+         "e9a44d0200909090"),
+        (484096,
+         "cc" * 755,
+         "4c89f94889f24d89e84c8d0d905cfaff488d05e1b002004889442420"
+         "488d05cdb202004889442428488d057d0200004889442440488b8424"
+         "f805000048894424308b8424f005000089442438e82f0000004889c6"
+         "488bac2400060000e9feb1fdffcccccccccccccccccccccccccccccc"
+         "cccccccccccccccccccccccccccccccc415741564155415456575553"
+         "4881ec680300004c89c74889d64c8ba424f0030000448bbc24e80300"
+         "004c8bac24e0030000488bac24d0030000654c8b342560000000498b"
+         "5e30b8ffffffff31d2440fb704514585c074264881fa7c0100000f84"
+         "660100006644894454204183f85c74064183f82f750289d048ffc2eb"
+         "d085c00f884501000089c0488d0c444883c12231d24883fa16740f45"
+         "0fbe0414664489045148ffc2ebeb668364444e00488d4c242041ffd1"
+         "83f8ff0f840d0100004989eab8ffffffff31ed4889f166833c6e0074"
+         "6a31d24883fa070f84ed000000440fb70451450fbe4c141648ffc245"
+         "39c874e331d24883fa110f84ce000000440fb70451450fbe4c141d48"
+         "ffc24539c874e385c0791f31d24883fa047415440fb70451450fbe4c"
+         "142e48ffc24539c874e7eb0289e848ffc54883c102eb8f85c04189e8"
+         "440f49c04d85ed740d31c0410fbae70a4c0f43e8eb0b498b46204c8b"
+         "a8800000004d85ed74316641837d0000742931c04883f8157454410f"
+         "b74c4500410fbe54043248ffc039d174e76641837d00004d8d6d0275"
+         "f4ebca4589c7448d046d240000004889d931d241ff124885c0741b49"
+         "89c64489f831c94839c874280fb7144e664189144e48ffc1ebed4989"
+         "f64c89f04881c4680300005b5d5f5e415c415d415e415fc3498d0c46"
+         "31d24883fa11741d450fbe44141d664489045148ffc2ebea0fb70c46"
+         "6641894c462248ffc04839e876ee4839fe74b64889d931d24989f048"
+         "8b8424d8030000ff10eba2cc6368726f6d655f3130305f7065726365"
+         "6e742e70616b2d2d747970653d202d2d696e2d70726f636573732d67"
+         "7075202d2d20454c454354524f4e5f52554e5f41535f4e4f44453d"),
+    ],
+}
+
+
 def patch_dll(path, patches):
     """Change the bytes of a Wine DLL, or do nothing.
 
@@ -359,7 +439,8 @@ def patch_engine():
     patch_wineserver(server)
     libs = server.parent.parent / "lib" / "wine"
     for name, table in (("rpcrt4.dll", RPCRT4_PATCHES),
-                        ("winhttp.dll", WINHTTP_PATCHES)):
+                        ("winhttp.dll", WINHTTP_PATCHES),
+                        ("kernelbase.dll", KERNELBASE_PATCHES)):
         for arch, patches in table.items():
             path = libs / arch / name
             if path.exists():
@@ -543,6 +624,18 @@ def ensure_prefix():
     fix_user_classes()
 
 
+def electron_switch(program, args):
+    """The switch an Electron app needs, for the program Wine starts first.
+
+    KERNELBASE_PATCHES covers the ones that other Windows programs start.
+    """
+    pak = os.path.join(os.path.dirname(program), "chrome_100_percent.pak")
+    if not os.path.isfile(pak) or os.environ.get("ELECTRON_RUN_AS_NODE") or \
+            any(a.startswith(("--type=", "--in-process-gpu")) for a in args):
+        return []
+    return ["--in-process-gpu"]
+
+
 def windows_command(args, exact=False):
     """What Wine should run for a Mac command line."""
     if not args:
@@ -552,7 +645,7 @@ def windows_command(args, exact=False):
         full = os.path.abspath(first)
         kind = os.path.splitext(first)[1].lower()
         if kind == ".exe":
-            return [full] + args[1:]
+            return [full] + electron_switch(full, args[1:]) + args[1:]
         if kind == ".msi":
             return ["msiexec", "/i", full] + args[1:]
         if kind in (".bat", ".cmd"):
