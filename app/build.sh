@@ -9,7 +9,7 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources/mswlib"
 # Compiled from MSW.icon by icon.sh.
 cp icon/Assets.car icon/MSW.icns "$APP/Contents/Resources/"
 
-swiftc -O -parse-as-library MSWApp.swift Terminal.swift Screen.swift -o "$APP/Contents/MacOS/MSW"
+swiftc -O -parse-as-library MSWApp.swift Terminal.swift Screen.swift WindowsIcon.swift -o "$APP/Contents/MacOS/MSW"
 # The app carries its own copy of the msw command.
 cp ../msw "$APP/Contents/Resources/msw"
 cp ../mswlib/*.py "$APP/Contents/Resources/mswlib/"

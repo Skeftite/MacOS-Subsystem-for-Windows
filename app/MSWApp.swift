@@ -23,6 +23,8 @@ final class Model: ObservableObject {
     }
     @Published var installed: [Program] = []
     @Published var recent: [Program] = []
+    @Published var icons: [String: NSImage] = [:]
+    @Published var hovered: String?
     @Published var message = ""
     @Published var hasEngine = false
     @Published var busy = false
@@ -46,9 +48,9 @@ final class Model: ObservableObject {
         if !bottles.contains(bottle) { bottle = "default" }
 
         // Installers leave Start Menu shortcuts: those are the installed apps.
-        let drive = (bottle == "default"
-            ? mswHome.appendingPathComponent("prefix") : folder.appendingPathComponent(bottle))
-            .appendingPathComponent("drive_c")
+        let root = bottle == "default"
+            ? mswHome.appendingPathComponent("prefix") : folder.appendingPathComponent(bottle)
+        let drive = root.appendingPathComponent("drive_c")
         var menus = [drive.appendingPathComponent("ProgramData/Microsoft/Windows/Start Menu/Programs")]
         let users = drive.appendingPathComponent("users")
         for user in (try? files.contentsOfDirectory(atPath: users.path)) ?? [] {
@@ -67,6 +69,18 @@ final class Model: ObservableObject {
         recent = (UserDefaults.standard.stringArray(forKey: "recent") ?? [])
             .filter { files.fileExists(atPath: $0) }
             .map { Program(url: URL(fileURLWithPath: $0)) }
+        loadIcons(bottle: root)
+    }
+
+    private func loadIcons(bottle: URL) {
+        let missing = (installed + recent).map(\.url).filter { icons[$0.path] == nil }
+        guard !missing.isEmpty else { return }
+        DispatchQueue.global(qos: .userInitiated).async {
+            for url in missing {
+                guard let icon = WindowsIcon.load(url, bottle: bottle) else { continue }
+                DispatchQueue.main.async { self.icons[url.path] = icon }
+            }
+        }
     }
 
     func choose() {
@@ -249,18 +263,21 @@ struct ContentView: View {
             }
             .disabled(model.busy || !model.hasEngine)
 
-            List {
-                Section("Đã cài") {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("Đã cài trong bottle “\(model.bottle == "default" ? "Mặc định" : model.bottle)”")
+                        .font(.headline)
                     if model.installed.isEmpty {
-                        Text("Chưa có app nào").foregroundStyle(.secondary)
+                        Text("Chưa có app nào. Kéo file cài đặt vào khung ở trên để cài vào bottle này.")
+                            .foregroundStyle(.secondary)
                     }
-                    ForEach(model.installed) { row($0, icon: "app.fill") }
-                }
-                if !model.recent.isEmpty {
-                    Section("Mở gần đây") {
-                        ForEach(model.recent) { row($0, icon: "clock") }
+                    grid(model.installed)
+                    if !model.recent.isEmpty {
+                        Text("Mở gần đây").font(.headline).padding(.top, 8)
+                        grid(model.recent)
                     }
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
 
             if !model.message.isEmpty {
@@ -287,13 +304,55 @@ struct ContentView: View {
             return true
         }
         .onAppear { model.refresh() }
+        // Show what was installed or removed while another app was in front.
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            model.refresh()
+        }
     }
 
-    private func row(_ program: Program, icon: String) -> some View {
-        HStack {
-            Label(program.name, systemImage: icon).help(program.url.path)
-            Spacer()
-            Button("Chạy") { model.open(program.url) }
+    private func grid(_ programs: [Program]) -> some View {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 96), spacing: 8, alignment: .top)], spacing: 8) {
+            ForEach(programs) { program in
+                ProgramTile(program: program, icon: model.icons[program.id]) { model.open(program.url) }
+            }
+        }
+    }
+}
+
+struct ProgramTile: View {
+    let program: Program
+    let icon: NSImage?
+    let run: () -> Void
+    // Not @State: its macro needs all of Xcode, not only the command line tools.
+    @ObservedObject var model = Model.shared
+
+    var body: some View {
+        Button(action: run) {
+            VStack(spacing: 6) {
+                Group {
+                    if let icon {
+                        Image(nsImage: icon).resizable().interpolation(.high).scaledToFit()
+                    } else {
+                        Image(systemName: "app.dashed").resizable().scaledToFit()
+                            .fontWeight(.ultraLight).foregroundStyle(.secondary)
+                    }
+                }
+                .frame(width: 56, height: 56)
+                Text(program.name).font(.callout).lineLimit(2).multilineTextAlignment(.center)
+                    .frame(maxWidth: .infinity)
+            }
+            .padding(8)
+            .background(RoundedRectangle(cornerRadius: 10).fill(.primary.opacity(model.hovered == program.id ? 0.08 : 0)))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { inside in
+            if inside { model.hovered = program.id } else if model.hovered == program.id { model.hovered = nil }
+        }
+        .help("Chạy \(program.name)")
+        .contextMenu {
+            Button("Chạy", action: run)
+            Button("Hiện trong Finder") { NSWorkspace.shared.activateFileViewerSelecting([program.url]) }
         }
     }
 }

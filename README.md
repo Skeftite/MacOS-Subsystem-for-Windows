@@ -34,7 +34,8 @@ For a new release, update `url`, `version` and `sha256` in `Formula/msw.rb`.
 ## The app
 
 `MSW.app` does the same without the terminal: drag in or choose an `.exe` or
-`.msi`, and reopen installed programs from its list.
+`.msi`. Programs installed in the chosen bottle appear in a grid with their
+icons; click one to run it.
 
 ```
 ./app/build.sh && cp -R app/build/MSW.app ~/Applications/

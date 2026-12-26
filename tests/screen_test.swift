@@ -1,4 +1,4 @@
-// Checks app/Screen.swift; run by test_terminal.py.
+// Checks app/Screen.swift; run by test_app.py.
 import Foundation
 
 var failures = 0
