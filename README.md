@@ -24,6 +24,17 @@ keeps its own copy of Wine in `~/.msw`; CrossOver is not needed.
 
 The app carries its own copy of `msw`, so rebuild it after changing the code.
 
+### Terminal
+
+**Terminal** in the app (or ⌘N) opens a Windows command prompt in the chosen
+bottle. ⌘T adds a tab, ⌘C and ⌘V copy and paste, ⌘+ and ⌘- change the text
+size, and dropping a file types its Windows path.
+
+- It runs `cmd`. Wine's `powershell` is an empty stand-in that does nothing.
+- Wine's console keeps the size it started with. After resizing the window,
+  open a new tab to use the new size.
+- Wine's console shows emoji as `��`.
+
 ## Setup
 
 ```

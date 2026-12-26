@@ -13,7 +13,7 @@ for s in 16 32 128 256 512; do
 done
 iconutil -c icns build/MSW.iconset -o "$APP/Contents/Resources/MSW.icns"
 
-swiftc -O -parse-as-library MSWApp.swift -o "$APP/Contents/MacOS/MSW"
+swiftc -O -parse-as-library MSWApp.swift Terminal.swift Screen.swift -o "$APP/Contents/MacOS/MSW"
 # The app carries its own copy of the msw command.
 cp ../msw "$APP/Contents/Resources/msw"
 cp ../mswlib/*.py "$APP/Contents/Resources/mswlib/"

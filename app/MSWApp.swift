@@ -168,6 +168,15 @@ final class Model: ObservableObject {
         }
     }
 
+    func openTerminal() {
+        refresh()
+        guard hasEngine else {
+            message = "Chưa có engine. Bấm “Cài engine” trước."
+            return
+        }
+        TerminalController.start(bottle: bottle)
+    }
+
     func stopAll() {
         msw(["--shutdown"]) { error in self.message = error ?? "Đã tắt mọi app Windows." }
     }
@@ -235,6 +244,7 @@ struct ContentView: View {
                 .fixedSize()
                 Button("Thêm bottle…") { model.addBottle() }
                 Spacer()
+                Button("Terminal", systemImage: "terminal") { model.openTerminal() }
                 Button("Cài driver…") { model.setupDrivers() }
             }
             .disabled(model.busy || !model.hasEngine)
@@ -293,6 +303,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func application(_ application: NSApplication, open urls: [URL]) {
         urls.forEach { Model.shared.open($0) }
     }
+    func applicationWillTerminate(_ notification: Notification) { TerminalController.closeAll() }
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
 }
 
@@ -301,5 +312,18 @@ struct MSWApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) var delegate
     var body: some Scene {
         Window("MSW", id: "main") { ContentView() }
+            .commands {
+                CommandGroup(before: .newItem) {
+                    Button("Terminal mới") { Model.shared.openTerminal() }.keyboardShortcut("n")
+                    Button("Tab mới") {
+                        if let terminal = TerminalController.current { terminal.newTab() } else { Model.shared.openTerminal() }
+                    }.keyboardShortcut("t")
+                }
+                CommandGroup(before: .toolbar) {
+                    Button("Chữ to hơn") { TerminalController.current?.zoom(by: 1) }.keyboardShortcut("+")
+                    Button("Chữ nhỏ hơn") { TerminalController.current?.zoom(by: -1) }.keyboardShortcut("-")
+                    Button("Cỡ chữ gốc") { TerminalController.current?.zoom(by: nil) }.keyboardShortcut("0")
+                }
+            }
     }
 }
