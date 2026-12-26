@@ -1,0 +1,50 @@
+{
+  "fill": {
+    "automatic-gradient": "extended-srgb:0.90000,0.95000,1.00000,1.00000"
+  },
+  "groups": [
+    {
+      "name": "Wrench",
+      "layers": [
+        {
+          "glass": true,
+          "image-name": "wrench.svg",
+          "name": "wrench"
+        }
+      ],
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0.5
+      },
+      "specular": true,
+      "translucency": {
+        "enabled": true,
+        "value": 0.3
+      }
+    },
+    {
+      "name": "Panes",
+      "layers": [
+        {
+          "glass": true,
+          "image-name": "panes.svg",
+          "name": "panes"
+        }
+      ],
+      "shadow": {
+        "kind": "layer-color",
+        "opacity": 0.5
+      },
+      "specular": true,
+      "translucency": {
+        "enabled": true,
+        "value": 0.5
+      }
+    }
+  ],
+  "supported-platforms": {
+    "squares": [
+      "macOS"
+    ]
+  }
+}

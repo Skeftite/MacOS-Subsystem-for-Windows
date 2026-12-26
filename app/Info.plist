@@ -5,6 +5,7 @@
   <key>CFBundleExecutable</key><string>MSW</string>
   <key>CFBundleIdentifier</key><string>local.msw.app</string>
   <key>CFBundleIconFile</key><string>MSW</string>
+  <key>CFBundleIconName</key><string>MSW</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>0.1.0</string>
   <key>LSMinimumSystemVersion</key><string>14.0</string>
