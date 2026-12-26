@@ -13,6 +13,17 @@ msw "dir | findstr txt"  # quote pipes so Windows gets them
 MSW uses Wine, so there is no virtual machine and no Windows to install. It
 keeps its own copy of Wine in `~/.msw`; CrossOver is not needed.
 
+## The app
+
+`MSW.app` does the same without the terminal: drag in or choose an `.exe` or
+`.msi`, and reopen installed programs from its list.
+
+```
+./app/build.sh && cp -R app/build/MSW.app ~/Applications/
+```
+
+The app carries its own copy of `msw`, so rebuild it after changing the code.
+
 ## Setup
 
 ```

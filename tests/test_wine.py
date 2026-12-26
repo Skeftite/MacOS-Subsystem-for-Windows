@@ -53,6 +53,15 @@ class EngineTests(unittest.TestCase):
                 self.assertTrue(wine.find_tool("wine").endswith("bin/wine"))
                 self.assertEqual(sorted(os.listdir(str(home))), ["engine"])
 
+    def test_patches_only_the_adapter_check(self):
+        check = b"\xff\x50\x48\x85\xc0\x89\xc3\x0f\x88\xcd\x00\x00\x00"
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "d3d10core.dll"
+            path.write_bytes(b"ab" + check + b"cd")
+            wine.patch_d3d10core(path)
+            self.assertEqual(path.read_bytes(),
+                             b"ab" + check[:7] + b"\x90" * 6 + b"cd")
+
 
 if __name__ == "__main__":
     unittest.main()

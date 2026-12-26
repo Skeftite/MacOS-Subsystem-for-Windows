@@ -1,6 +1,7 @@
 """Running Windows files on the Mac with MSW's own copy of Wine."""
 import hashlib
 import os
+import re
 import shutil
 import struct
 import subprocess
@@ -53,6 +54,8 @@ def environment():
     env["WINEPREFIX"] = str(prefix())
     env.setdefault("WINEDEBUG", "-all")  # hide Wine's own diagnostics
     env.setdefault("MVK_CONFIG_LOG_LEVEL", "0")  # hide graphics chatter
+    env.setdefault("DXVK_LOG_LEVEL", "none")
+    env.setdefault("DXVK_ASYNC", "1")  # compile shaders without stalling
     # Without these, heavy shaders can lose the GPU on MoltenVK: the picture
     # turns black or magenta.
     env.setdefault("MVK_CONFIG_RESUME_LOST_DEVICE", "1")
@@ -118,6 +121,22 @@ def dxvk_installed():
     return (engine_dir() / "dxvk-version").exists()
 
 
+def patch_d3d10core(path):
+    """Let Direct2D get a Direct3D 10 device from DXVK.
+
+    DXVK first asks Wine's adapter whether it can do Direct3D 10. On a Mac the
+    answer is no, although DXVK can, so Direct2D windows stay black. This
+    removes the jump taken on that "no".
+    """
+    data = bytearray(path.read_bytes())
+    # call adapter->CheckInterfaceSupport; test eax,eax; mov ebx,eax; js fail
+    hits = [m.start() for m in re.finditer(
+        rb"\xff\x50\x48\x85\xc0\x89\xc3\x0f\x88..\x00\x00", bytes(data), re.S)]
+    if len(hits) == 1:
+        data[hits[0] + 7:hits[0] + 13] = b"\x90" * 6
+        path.write_bytes(bytes(data))
+
+
 def setup_dxvk():
     """Replace Wine's Direct3D 11 with DXVK, keeping the originals."""
     if dxvk_installed():
@@ -138,6 +157,7 @@ def setup_dxvk():
                 keep.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(str(old), str(keep))
             shutil.copyfile(str(new), str(old))
+    patch_d3d10core(libs / "x86_64-windows" / "d3d10core.dll")
     (engine_dir() / "dxvk-version").write_text(DXVK_FILE + "\n")
     part.unlink()
 
