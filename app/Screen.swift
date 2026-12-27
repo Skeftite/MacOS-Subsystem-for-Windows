@@ -27,6 +27,8 @@ final class Screen {
     private(set) var title = ""
     /// How many old lines were dropped, so callers can notice that lines moved.
     private(set) var dropped = 0
+    /// How many times the program began to draw the whole screen again.
+    private(set) var restarts = 0
     /// Answers to questions the program asks the terminal.
     var reply: (String) -> Void = { _ in }
 
@@ -181,9 +183,12 @@ final class Screen {
         case "D": move(x - number(0), y)
         case "G": move(number(0) - 1, y)
         case "d": move(x, number(0) - 1)
-        case "H", "f": move(number(1) - 1, number(0) - 1)
+        case "H", "f":
+            move(number(1) - 1, number(0) - 1)
+            if x == 0, y == 0 { restarts += 1 }
         case "J":
             let mode = number(0, or: 0)
+            if mode == 2 { restarts += 1 }
             if mode == 0 { erase(y, x..<columns) }
             if mode == 1 { erase(y, 0..<x + 1) }
             let whole = mode == 0 ? y + 1..<rows : mode == 1 ? 0..<y : mode == 2 ? 0..<rows : 0..<0

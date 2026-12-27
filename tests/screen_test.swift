@@ -53,7 +53,10 @@ func all(_ s: Screen) -> String {
         s.feed([0x61, 0xFF, 0xC3, 0x62])
         check(s.lines[0][3].char, "b", "bad UTF-8 does not swallow text")
 
+        s = screen("abc\u{1B}[2;1Hdef\u{1B}[K")
+        check(s.restarts, 0, "ordinary output is not a new picture")
         s = screen("abc\r\ndef\u{1B}[2J\u{1B}[H")
+        check(s.restarts > 0, true, "a cleared screen is a new picture")
         check(all(s), "\n\n\n", "clear")
         s = screen("\u{1B}[999;999H\u{1B}[99999999999999999999Cz\u{1B}[0;0H\u{1B}[;H\u{1B}[99A")
         check(s.cursor, Position(line: 0, column: 0), "moves stay on the screen")
