@@ -1,9 +1,9 @@
 class Msw < Formula
   desc "Run Windows programs and a Windows terminal on macOS, using Wine"
   homepage "https://github.com/Skeftite/MacOS-Subsystem-for-Windows"
-  url "https://github.com/Skeftite/MacOS-Subsystem-for-Windows/archive/89c56b36bdf11bd7f23fc02bc2a55b6375d474c9.tar.gz"
-  version "0.2.0"
-  sha256 "dc110317c5b0deb7b8f8c284fa3b72c51094a42838b62898e951aa64e7952e85"
+  url "https://github.com/Skeftite/MacOS-Subsystem-for-Windows/archive/aa25b337cc9cd511a6a70243a611c787fdb89270.tar.gz"
+  version "0.3.0"
+  sha256 "1208c152c45f54c88f6b49b8549b14b6f8ed3fec645ff533fbaf05dc69bbdb6a"
   license "MIT"
 
   depends_on macos: :sonoma
