@@ -167,6 +167,7 @@ C: drive in `~/.msw/prefix`.
 | `msw --setup` | download the Windows engine |
 | `msw --fonts ISO` | install the Segoe fonts from a Windows ISO |
 | `msw --drivers` | install DXVK and Microsoft's Visual C++ runtimes |
+| `msw --setup-arm64` | download the engine for [ARM64 programs](#arm64-programs) |
 | `msw --curl` | install curl, which Wine lacks, from [curl.se](https://curl.se/windows/) |
 | `msw --powershell` | install Microsoft's PowerShell 7 |
 | `msw --bottles` | list bottles (separate Windows C: drives) |
@@ -177,10 +178,34 @@ C: drive in `~/.msw/prefix`.
 | `msw --path FILE` | print the Windows path of a Mac file |
 | `msw --unregister` | delete MSW's Windows C: drive |
 
+## ARM64 programs
+
+Some programs come only for Windows on ARM. They need a second engine, once:
+
+```
+msw --setup-arm64
+```
+
+It downloads an ARM64 build of Wine 12.0-rc3 (81 MB) from
+[iagodpassos/wine-macos-arm64](https://github.com/iagodpassos/wine-macos-arm64)
+and needs an Apple silicon Mac with macOS 27. It is a community build, signed by
+its developer and notarised by Apple: macOS runs an ARM64 Wine only with an
+entitlement that Apple gives to developers.
+
+After that, `msw app.exe` and `MSW.app` recognise ARM64 programs, and Inno Setup
+installers made only for ARM64, and run them in a bottle of their own called
+`arm64`. For any other ARM64 installer, choose that bottle yourself.
+
+- Electron apps run there without Chromium's sandbox, which does not work with
+  this Wine. A web page that breaks out of the app's browser is not held back.
+- There is no DXVK, so expect little from games. The Dock shows the programs as
+  "wine", and text copied on the Mac can take 2 seconds to reach them.
+
 ## Limits
 
-- Not every Windows program works under Wine. Drivers, many anti-cheat games
-  and ARM64 Windows programs do not.
+- Not every Windows program works under Wine. Drivers and many anti-cheat games
+  do not.
+- ARM64 programs need their own engine; see [ARM64 programs](#arm64-programs).
 - **It is not a sandbox.** A Windows program run with `msw` can read, change
   and delete your files: the whole Mac is visible as drive `Z:`. Only run programs you trust.
 

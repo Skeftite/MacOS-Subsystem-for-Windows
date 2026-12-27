@@ -15,6 +15,7 @@ MSW - macOS Subsystem for Windows
 
 Run Windows files on your Mac (with Wine):
   msw --setup                download the Windows engine (once)
+  msw --setup-arm64          download the engine for ARM64 programs (once)
   msw --fonts WINDOWS.iso    install the Segoe fonts from your Windows ISO
   msw app.exe [args...]      run a program; also .msi, .bat, .cmd, .ps1, .lnk
   msw                        open a Windows command prompt here
@@ -218,6 +219,8 @@ def dispatch_wine(args):
         print("msw " + __version__)
     elif name == "--setup":
         wine.setup()
+    elif name == "--setup-arm64":
+        wine.setup_arm64()
     elif name == "--fonts":
         if len(rest) != 1:
             raise MswError("usage: msw --fonts WINDOWS.iso")

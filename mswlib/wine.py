@@ -1,6 +1,9 @@
 """Running Windows files on the Mac with MSW's own copy of Wine."""
 import hashlib
+import lzma
+import mmap
 import os
+import platform
 import re
 import shutil
 import struct
@@ -21,6 +24,16 @@ ENGINE_FILE = "wine-devel-11.23-macos-x64.tar.xz"
 ENGINE_SHA256 = "65b8b5c9a3efce2c9048e3f1210d2e16800266fd641b4ed608a74332fad23a40"
 ENGINE_BYTES = 225802776
 
+# The same for ARM64 Windows programs. macOS runs an ARM64 Wine only if its
+# developer has an entitlement from Apple, so this is a build that has it and is
+# notarised, not one that MSW could make.
+ARM64_VERSION = "12.0-rc3"
+ARM64_URL = ("https://github.com/iagodpassos/wine-macos-arm64/releases/"
+             "download/v12.0-rc3/")
+ARM64_FILE = "wine-devel-12.0-rc3-macos-arm64.tar.xz"
+ARM64_SHA256 = "621c1dae0f67083f571506dffc5287a8cbed734f88f6b1199b0d7c2c3414cb0c"
+ARM64_BYTES = 81859600
+
 DXVK_URL = ("https://github.com/Gcenx/DXVK-macOS/releases/download/"
             "v1.10.3-20230507-repack/")
 DXVK_FILE = "dxvk-macOS-async-v1.10.3-20230507-repack-builtin.tar.gz"
@@ -35,25 +48,32 @@ RUNTIMES = ["https://aka.ms/vs/17/release/vc_redist.x86.exe",
             "https://aka.ms/vs/17/release/vc_redist.x64.exe"]
 
 
+DEFAULT_BOTTLE = "default"
+ARM64_BOTTLE = "arm64"   # the only one that uses the ARM64 engine
+bottle = DEFAULT_BOTTLE  # the one this run uses; see select_bottle
+
+
 def engine_dir():
-    return config.HOME / "engine"
+    return config.HOME / ("engine-arm64" if bottle == ARM64_BOTTLE
+                          else "engine")
 
 
 def find_tool(name):
     """The Wine program inside MSW's engine, or None."""
-    found = sorted(engine_dir().glob("*.app/Contents/Resources/wine/bin/" + name))
+    inside = "*/bin/" if bottle == ARM64_BOTTLE else \
+        "*.app/Contents/Resources/wine/bin/"
+    found = sorted(engine_dir().glob(inside + name))
     return str(found[0]) if found else None
 
 
 def tool(name):
     path = find_tool(name)
+    if not path and bottle == ARM64_BOTTLE:
+        raise MswError("this needs the engine for ARM64 programs. "
+                       "Run: msw --setup-arm64")
     if not path:
         raise MswError("the Windows engine is not installed. Run: msw --setup")
     return path
-
-
-DEFAULT_BOTTLE = "default"
-bottle = DEFAULT_BOTTLE  # the one this run uses; see select_bottle
 
 
 def prefix(name=None):
@@ -86,6 +106,8 @@ def add_bottle(name, source=None):
     if not BOTTLE_NAME.fullmatch(name) or name.lower() == DEFAULT_BOTTLE:
         raise MswError("a bottle name is up to 40 letters, digits, spaces, "
                        "- or _, and not \"default\"")
+    if name.lower() == ARM64_BOTTLE:
+        raise MswError("the bottle \"arm64\" is made by: msw --setup-arm64")
     tool("wine")
     target = prefix(name)
     if target.exists():
@@ -182,8 +204,8 @@ def download(url, part, size):
         grew = part.exists() and part.stat().st_size > before
         stalled = 0 if grew else stalled + 1
         if stalled >= 5:
-            raise MswError("the download stopped; run msw --setup again to "
-                           "continue it")
+            raise MswError("the download stopped; run the same command "
+                           "again to continue it")
         if not grew:
             time.sleep(3)
 
@@ -583,6 +605,47 @@ CONSOLE_PATCHES = {
     ],
 }
 
+# The same as KERNELBASE_PATCHES for the ARM64 engine, where Electron also needs
+# --no-sandbox. Made by patches/build.py.
+ARM64_PATCHES = {
+    "kernelbase.dll": [
+        (409764,
+         "08388052",
+         "238a0014"),
+        (551216,
+         "00" * 792,
+         "e0031aaae10317aae20313aaa307d51084e24c1025f24c10e62f40f9"
+         "e7031c2a29150010e90f1ff805000094ff430091f70300aa08388052"
+         "d075ff17f353baa9f55b01a9f76302a9f96b03a9fb7304a9fe2b00f9"
+         "ff430dd15a3240f9fcdb41f9561b40f9f903072af80306aaf40305aa"
+         "f70304aaf50302aaf30301aae9031faa08008012ea2300910b786978"
+         "6b0100343ff105f1800d00547f7101714b792978600000547fbd0071"
+         "41000054e803092a29050091f5ffff17680cf837ea230091e9031faa"
+         "4a45288b4a0900913f5900f1a00000548b6be9384b79297829050091"
+         "fbffff17e9230091e02300912845288b1f5d007960003fd61f040031"
+         "400a0054ef031faa885b00919b7700918aef009109008012eb0313aa"
+         "6c7a6f78ec030034ec031faa9f1d00f1e00800546d796c780e69ec38"
+         "8c050091bf010e6b40ffff54ec031faa9f4500f1e00700546d796c78"
+         "6e6bec388c050091bf010e6b40ffff546901f836ec031faa9f1100f1"
+         "e00000546d796c784e69ec388c050091bf010e6b40ffff5402000014"
+         "e9030f2aef0500916b090091e1ffff173f010071ed41891a980000b4"
+         "3f031672e803989a03000014481340f9084140f989ff0091c80100b4"
+         "0a0140798a010034ea031faa5f5500f1a00300540b796a782c69ea38"
+         "4a0500917f010c6b40ffff540a254078eaffff35f3ffff17e8791f53"
+         "e90240f9e00316aae1031f2af9030daaf8030faa02f9001120013fd6"
+         "800100b4287f7fd3f70300aaec0319aae9031faaeb0318aa1f0109eb"
+         "e00100546a6a6978ea6a297829090091fbffff17f70313aae00317aa"
+         "ff430d91fb7344a9fe2b40f9f96b43a9f76342a9f55b41a9f353c6a8"
+         "c0035fd6e8060c8be9031faa3f7900f1200100546a6be9380a792978"
+         "29050091fbffff17687a6c78e9060c8b8c050091287900799f010beb"
+         "69ffff547f0215eb00fdff54880240f9e00316aae1031f2ae20313aa"
+         "00013fd6e2ffff176368726f6d655f3130305f70657263656e742e70"
+         "616b2d2d747970653d202d2d696e2d70726f636573732d677075202d"
+         "2d6e6f2d73616e64626f78202d2d20454c454354524f4e5f52554e5f"
+         "41535f4e4f44453d"),
+    ],
+}
+
 # Load mswmac.so (mswmac.m) with Wine's Mac driver: one more load command, in
 # the unused space after the others. It is a weak one: Wine works without it.
 MAC_APP_PATCHES = [
@@ -620,6 +683,13 @@ def patch_dll(path, patches):
 def patch_engine():
     """Fix what per-user installers such as Google's need from Wine."""
     server = Path(tool("wineserver"))
+    if bottle == ARM64_BOTTLE:
+        # Only Windows libraries: the Mac ones must keep their signature.
+        libs = server.parent.parent / "lib" / "wine" / "aarch64-windows"
+        for name, patches in ARM64_PATCHES.items():
+            if (libs / name).exists():
+                patch_dll(libs / name, patches)
+        return
     patch_wineserver(server)
     libs = server.parent.parent / "lib" / "wine"
     for name, table in (("rpcrt4.dll", RPCRT4_PATCHES),
@@ -814,8 +884,49 @@ def confirm_dxvk():
     setup_dxvk()
 
 
+def install_engine(url, name, sha256, size):
+    config.HOME.mkdir(mode=0o700, parents=True, exist_ok=True)
+    part = config.HOME / (name + ".part")
+    download(url, part, size)
+    try:
+        unpack(part, sha256)
+    except subprocess.CalledProcessError:
+        raise MswError("unpacking failed; run the same command again")
+    except MswError:
+        part.unlink()  # damaged: start over next time
+        raise
+    part.unlink()
+
+
+def setup_arm64():
+    """Download a second Wine, for ARM64 Windows programs."""
+    global bottle
+    bottle = ARM64_BOTTLE
+    if find_tool("wine"):
+        ensure_prefix()
+        print("The engine for ARM64 programs is installed.")
+        return
+    version = subprocess.run(["/usr/bin/sw_vers", "-productVersion"],
+                             stdout=subprocess.PIPE).stdout.decode()
+    if platform.machine() != "arm64" or int(version.split(".")[0]) < 27:
+        raise MswError("ARM64 Windows programs need an Apple silicon Mac "
+                       "with macOS 27 or later")
+    url = ARM64_URL + ARM64_FILE
+    print("MSW will download Wine %s for ARM64 programs (%d MB) from:\n  %s"
+          % (ARM64_VERSION, ARM64_BYTES // 1000000, url))
+    print("This is a community build, notarised by Apple. It has its own C: "
+          "drive,\nthe bottle \"arm64\", and needs about 1.5 GB.")
+    if input("Download and install it? [y/N] ").strip().lower() != "y":
+        raise MswError("cancelled")
+    install_engine(url, ARM64_FILE, ARM64_SHA256, ARM64_BYTES)
+    ensure_prefix()
+    print("Done. ARM64 programs now run like any other: msw app.exe")
+
+
 def setup():
     """Download MSW's own copy of Wine."""
+    if bottle == ARM64_BOTTLE:
+        return setup_arm64()
     if find_tool("wine"):
         if not dxvk_installed():
             confirm_dxvk()
@@ -829,17 +940,7 @@ def setup():
     print("These are community builds that Apple has not notarised.")
     if input("Download and install it? [y/N] ").strip().lower() != "y":
         raise MswError("cancelled")
-    config.HOME.mkdir(mode=0o700, parents=True, exist_ok=True)
-    part = config.HOME / (ENGINE_FILE + ".part")
-    download(url, part, ENGINE_BYTES)
-    try:
-        unpack(part, ENGINE_SHA256)
-    except subprocess.CalledProcessError:
-        raise MswError("unpacking failed; run msw --setup again")
-    except MswError:
-        part.unlink()  # damaged: start over next time
-        raise
-    part.unlink()
+    install_engine(url, ENGINE_FILE, ENGINE_SHA256, ENGINE_BYTES)
     setup_dxvk()
     print("Done. Run Windows programs with: msw app.exe")
 
@@ -851,7 +952,7 @@ def ensure_prefix():
         fix_user_classes()
         fix_command_key()
         return
-    config.HOME.mkdir(mode=0o700, parents=True, exist_ok=True)
+    prefix().parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     print("Setting up Windows support (first run only, a few minutes)...",
           file=sys.stderr)
     env = environment()
@@ -859,6 +960,8 @@ def ensure_prefix():
     env["WINEDLLOVERRIDES"] = "mscoree,mshtml="
     subprocess.run([tool("wine"), "wineboot", "--init"], env=env)
     subprocess.run([tool("wineserver"), "-w"], env=env)
+    if not ready() and bottle == ARM64_BOTTLE:
+        raise MswError("Wine could not set up the C: drive for ARM64 programs")
     if not ready():
         raise MswError("Wine could not set up. Apple silicon Macs need "
                        "Rosetta: softwareupdate --install-rosetta")
@@ -875,7 +978,58 @@ def electron_switch(program, args):
     if not os.path.isfile(pak) or os.environ.get("ELECTRON_RUN_AS_NODE") or \
             any(a.startswith(("--type=", "--in-process-gpu")) for a in args):
         return []
+    if bottle == ARM64_BOTTLE:
+        return ["--in-process-gpu", "--no-sandbox"]
     return ["--in-process-gpu"]
+
+
+def inno_strings(data):
+    """The settings at the start of an Inno Setup 6 installer's own data."""
+    at = data.rfind(b"Inno Setup Setup Data (6.")
+    if at < 0:
+        return []
+    # A 64-byte title, then: checksum, size, whether it is compressed.
+    size, packed = struct.unpack_from("<IB", data, at + 68)
+    if packed != 1:
+        return []
+    # Blocks of 4096 bytes, each after its own checksum. The start is enough.
+    raw = data[at + 73:at + 73 + min(size, 40 * 4100)]
+    stream = b"".join(raw[i + 4:i + 4100] for i in range(0, len(raw), 4100))
+    kind, dictionary = struct.unpack_from("<BI", stream)
+    if kind >= 225 or dictionary > 1 << 28:
+        return []
+    text = lzma.LZMADecompressor(lzma.FORMAT_RAW, filters=[{
+        "id": lzma.FILTER_LZMA1, "lc": kind % 9, "lp": kind // 9 % 5,
+        "pb": kind // 45, "dict_size": dictionary}]).decompress(
+            stream[5:], 1 << 18)
+    found, at = [], 0
+    while len(found) < 34 and at + 4 <= len(text):
+        size = struct.unpack_from("<I", text, at)[0]
+        found.append(text[at + 4:at + 4 + size].decode("utf-16-le", "replace"))
+        at += 4 + size
+    return found
+
+
+def needs_arm64(path):
+    """Whether an .exe is an ARM64 program, or an installer only for ARM64.
+
+    Installers are x86 programs themselves. Those made with Inno Setup, as for
+    VS Code and its relatives, say which Windows they accept.
+    """
+    try:
+        with open(path, "rb") as f, \
+                mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ) as data:
+            if data[:2] != b"MZ":
+                return False
+            pe = struct.unpack_from("<I", data, 0x3c)[0]
+            if data[pe:pe + 4] != b"PE\0\0":
+                return False
+            if struct.unpack_from("<H", data, pe + 4)[0] == 0xaa64:
+                return True
+            return data.find(b"Inno Setup", 0, 1 << 22) >= 0 and \
+                "arm64" in inno_strings(data)
+    except (OSError, ValueError, struct.error, lzma.LZMAError):
+        return False    # let Wine say what is wrong with it
 
 
 def windows_command(args, exact=False):
@@ -904,6 +1058,12 @@ def windows_command(args, exact=False):
 
 
 def run(args, exact=False):
+    global bottle
+    if bottle != ARM64_BOTTLE and args and \
+            args[0].lower().endswith(".exe") and needs_arm64(args[0]):
+        bottle = ARM64_BOTTLE
+        tool("wine")
+        print("An ARM64 program: using the bottle \"arm64\".", file=sys.stderr)
     command = windows_command(args, exact)
     ensure_prefix()
     if starts_powershell(command) and not powershell_installed():
@@ -966,6 +1126,8 @@ def setup_drivers():
     Windows hardware drivers (.sys, .inf) cannot work here: macOS drives the
     hardware. Programs need the graphics layer and Microsoft's runtimes.
     """
+    if bottle == ARM64_BOTTLE:
+        raise MswError("these drivers are not for the bottle \"arm64\"")
     tool("wine")
     print("MSW will install into the bottle \"%s\":" % bottle)
     if not dxvk_installed():
@@ -1002,7 +1164,8 @@ def windows_path(path):
 
 
 def status():
-    print("Engine:          %s" % ("Wine %s" % ENGINE_VERSION
+    print("Engine:          %s" % ("Wine %s" % (
+        ARM64_VERSION if bottle == ARM64_BOTTLE else ENGINE_VERSION)
                                    if find_tool("wine")
                                    else "not installed (msw --setup)"))
     print("Bottle:          %s" % bottle)

@@ -1,5 +1,7 @@
 import hashlib
+import lzma
 import os
+import struct
 import subprocess
 import sys
 import tempfile
@@ -99,7 +101,8 @@ class EngineTests(unittest.TestCase):
             self.assertEqual(path.read_bytes(), b"\0\xaa\xbb\0\xdd")
         for table in (wine.RPCRT4_PATCHES, wine.WINHTTP_PATCHES,
                       wine.KERNELBASE_PATCHES, wine.CLIPBOARD_PATCHES,
-                      wine.FREEZE_PATCHES, wine.CONSOLE_PATCHES):
+                      wine.FREEZE_PATCHES, wine.CONSOLE_PATCHES,
+                      wine.ARM64_PATCHES):
             for patches in table.values():
                 for _, old, new in patches:
                     self.assertEqual(len(old), len(new))
@@ -189,6 +192,101 @@ class EngineTests(unittest.TestCase):
         self.assertTrue(user.endswith(other))
         self.assertNotIn(clsid, user)
         self.assertIsNone(wine.link_user_classes(user, system))
+
+
+def program(machine, rest=b""):
+    return (b"MZ".ljust(0x3c, b"\0") + struct.pack("<I", 64) + b"PE\0\0"
+            + struct.pack("<H", machine) + rest)
+
+
+def inno_installer(architectures):
+    """An x86 program with the parts of an Inno Setup installer MSW reads."""
+    fields = ["App"] + [""] * 29 + [architectures, architectures, "", ""]
+    text = b"".join(struct.pack("<I", 2 * len(f)) + f.encode("utf-16-le")
+                    for f in fields) + b"\1" * 9000
+    options = {"id": lzma.FILTER_LZMA1, "lc": 3, "lp": 0, "pb": 2,
+               "dict_size": 1 << 16}
+    stream = bytes([93]) + struct.pack("<I", 1 << 16) + lzma.compress(
+        text, lzma.FORMAT_RAW, filters=[options])
+    blocks = b"".join(b"\0" * 4 + stream[i:i + 4096]
+                      for i in range(0, len(stream), 4096))
+    return program(0x14c, b"Inno Setup"
+                   + b"Inno Setup Setup Data (6.4.0.1)".ljust(64, b"\0")
+                   + b"\0" * 4 + struct.pack("<IB", len(blocks), 1) + blocks)
+
+
+class Arm64Tests(unittest.TestCase):
+    def setUp(self):
+        self.addCleanup(setattr, wine, "bottle", wine.bottle)
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.home = Path(folder.name)
+        home = mock.patch.object(config, "HOME", self.home)
+        home.start()
+        self.addCleanup(home.stop)
+
+    def exe(self, data):
+        path = self.home / "a.exe"
+        path.write_bytes(data)
+        return str(path)
+
+    def install(self):
+        path = self.home / "engine-arm64" / "wine-arm64" / "bin" / "wine"
+        path.parent.mkdir(parents=True)
+        path.write_text("fake")
+        return str(path)
+
+    def test_recognises_arm64_programs_and_installers(self):
+        for data, arm64 in [
+                (program(0xaa64), True), (program(0x8664), False),
+                (inno_installer("arm64"), True),
+                (inno_installer("x64compatible"), False),
+                (inno_installer(""), False),
+                (inno_installer("arm64")[:150], False),
+                (b"", False), (b"MZ", False), (b"text", False)]:
+            self.assertEqual(wine.needs_arm64(self.exe(data)), arm64)
+        self.assertFalse(wine.needs_arm64(str(self.home / "none.exe")))
+
+    def test_runs_them_with_their_own_engine_and_drive(self):
+        exe = self.exe(program(0xaa64))
+        with self.assertRaisesRegex(MswError, "--setup-arm64"):
+            wine.run([exe])
+        engine = self.install()
+        wine.bottle = wine.DEFAULT_BOTTLE
+        with mock.patch.object(wine, "ensure_prefix"), \
+                mock.patch.object(wine.subprocess, "call",
+                                  return_value=0) as call:
+            wine.run([exe])
+        self.assertEqual(call.call_args[0][0], [engine, exe])
+        self.assertEqual(call.call_args[1]["env"]["WINEPREFIX"],
+                         str(self.home / "bottles" / "arm64"))
+        # Other programs stay where they were.
+        wine.bottle = wine.DEFAULT_BOTTLE
+        with self.assertRaisesRegex(MswError, "msw --setup$"):
+            with mock.patch.object(wine, "ensure_prefix"):
+                wine.run([self.exe(program(0x8664))])
+        self.assertEqual(wine.bottle, wine.DEFAULT_BOTTLE)
+
+    def test_its_electron_apps_start_without_the_sandbox(self):
+        exe = self.exe(program(0xaa64))
+        (self.home / "chrome_100_percent.pak").touch()
+        wine.bottle = wine.ARM64_BOTTLE
+        self.assertEqual(wine.windows_command([exe]),
+                         [exe, "--in-process-gpu", "--no-sandbox"])
+
+    def test_leaves_the_signed_mac_files_alone(self):
+        self.install()
+        wine.bottle = wine.ARM64_BOTTLE
+        with mock.patch.object(wine, "find_tool", return_value=str(
+                self.home / "engine-arm64/wine-arm64/bin/wineserver")), \
+                mock.patch.object(wine, "patch_wineserver") as server, \
+                mock.patch.object(wine, "patch_mac_app") as app:
+            wine.patch_engine()
+        self.assertFalse(server.called or app.called)
+
+    def test_the_name_of_its_bottle_is_reserved(self):
+        with self.assertRaisesRegex(MswError, "--setup-arm64"):
+            wine.add_bottle("ARM64")
 
 
 class BottleTests(unittest.TestCase):
