@@ -8,11 +8,12 @@ import urllib.error
 import urllib.request
 import xml.dom.minidom
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from mswlib import install, shell, share  # noqa: E402
+from mswlib import cli, config, install, shell, share, vm  # noqa: E402
 
 
 class PathTests(unittest.TestCase):
@@ -103,6 +104,63 @@ class ShareTests(unittest.TestCase):
         dest = {"Destination": self.base + "/docs"}
         self.assertEqual(self.call("MOVE", "/f", headers=dest)[0], 409)
         self.assertTrue((self.root / "docs").is_dir())
+
+
+class SignInTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        home = Path(tmp.name)
+        patches = [mock.patch.object(config, "HOME", home)] + [
+            mock.patch.object(config, name, home / getattr(config, name).name)
+            for name in ("CONFIG", "KEY", "DISK", "ANSWER_ISO")]
+        for patch in patches:
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def test_answer_files_share_the_saved_password(self):
+        cfg = dict(config.DEFAULTS, password="p'&w")
+        config.KEY.with_suffix(".pub").write_text("ssh-ed25519 AAAA msw")
+        written = {}
+
+        def run(command, check):
+            for path in Path(command[-1]).iterdir():
+                written[path.name] = path.read_text()
+            config.ANSWER_ISO.write_bytes(b"")
+
+        with mock.patch.object(install.subprocess, "run", run):
+            install.make_answer_iso(cfg, "Windows 11 Pro", config.ANSWER_ISO)
+        self.assertIn("<Value>p'&amp;w</Value>", written["autounattend.xml"])
+        script = written["msw-setup.ps1"]
+        self.assertIn("-Name DefaultPassword -Value 'p''&w'", script)
+        self.assertIn("-Name AutoAdminLogon -Value '1'", script)
+        self.assertIn("-Name AutoLogonCount", script)
+        self.assertNotIn("@SIGNIN@", script)
+        # A later failure, such as no network, must not lose the sign-in.
+        self.assertLess(script.index("AutoAdminLogon"),
+                        script.index("Add-WindowsCapability"))
+
+    def test_password_of_an_older_installation_is_replaced(self):
+        config.save({"installed": True})
+        config.DISK.write_bytes(b"")
+        answers = [mock.Mock(stdout="Access is denied.\n"),
+                   mock.Mock(stdout="msw-ok\n")]
+        with mock.patch.object(vm, "start", config.load), \
+                mock.patch.object(vm, "wait_for_ssh"), \
+                mock.patch("builtins.print") as shown, \
+                mock.patch.object(install.subprocess, "run",
+                                  side_effect=answers) as run:
+            with self.assertRaises(config.MswError):
+                cli.cmd_password([])
+            self.assertNotIn("password", config.load())     # nothing changed
+            cli.cmd_password([])
+            password = config.load()["password"]
+            cli.cmd_password([])                            # only prints now
+        self.assertEqual(run.call_count, 2)
+        self.assertIn(password, shown.call_args[0][0])
+        self.assertIn(password, run.call_args[1]["input"])
+        self.assertNotIn(password, " ".join(run.call_args[0][0]))
+        self.assertEqual(config.CONFIG.stat().st_mode & 0o777, 0o600)
 
 
 if __name__ == "__main__":

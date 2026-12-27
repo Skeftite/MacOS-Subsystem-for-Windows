@@ -46,6 +46,7 @@ VM usage (after "msw --vm"):
         [--virtio PATH] [--disk GB] [--edition NAME]
   msw --start                boot Windows in the background
   msw --gui                  boot Windows in a window
+  msw --password             print the Windows user name and password
   msw --status               show what is running
   msw --shutdown             shut Windows down
   msw --terminate            power Windows off immediately
@@ -185,8 +186,21 @@ def cmd_unregister(args):
 
 def cmd_start(args, gui=False):
     need_install()
-    vm.start(gui=gui)
+    cfg = vm.start(gui=gui)
     print("Windows is starting.")
+    if gui and "password" not in cfg:
+        print("If it asks for a password, run: msw --vm --password")
+
+
+def cmd_password(args):
+    need_install()
+    cfg = config.load()
+    if "password" not in cfg:       # installed by an older MSW
+        print("Setting a new Windows password...", file=sys.stderr)
+        cfg = vm.start()
+        vm.wait_for_ssh(cfg)
+        install.reset_password(cfg)
+    print("User:      %s\nPassword:  %s" % (cfg["user"], cfg["password"]))
 
 
 def dispatch_wine(args):
@@ -257,6 +271,7 @@ def main(argv):
         "--status": cmd_status,
         "--start": cmd_start,
         "--gui": lambda a: cmd_start(a, gui=True),
+        "--password": cmd_password,
         "--shutdown": lambda a: vm.shutdown(),
         "--terminate": lambda a: vm.shutdown(force=True),
         "--path": cmd_path,

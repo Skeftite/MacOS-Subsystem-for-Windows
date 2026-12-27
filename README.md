@@ -216,6 +216,11 @@ To stop a stuck attempt first, use `msw --vm --terminate`.
 Setup accepts the Microsoft licence terms for you, creates a local
 administrator called `msw`, and skips the TPM and Secure Boot checks.
 
+Windows signs in by itself, so `--gui` opens the desktop. If you lock it or sign
+out, `msw --vm --password` shows the password. It is random and kept in
+`~/.msw/config.json`, which only you can read, and in Windows. For a Windows
+installed before MSW kept it, the same command sets a new one.
+
 ### Commands
 
 | MSW | WSL equivalent |
@@ -226,6 +231,7 @@ administrator called `msw`, and skips the TPM and Secure Boot checks.
 | `msw --vm --export` / `--import FILE.tar` | `wsl --export` / `--import` |
 | `msw --vm --unregister` | `wsl --unregister` |
 | `msw --vm --gui` | open the Windows desktop |
+| `msw --vm --password` | (none) print the Windows user name and password |
 
 ### Settings
 

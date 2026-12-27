@@ -3,6 +3,9 @@ $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 Start-Transcript -Path C:\msw-setup.log
 
+# Sign in by itself at every start, so "msw --vm --gui" opens the desktop.
+@SIGNIN@
+
 # Network driver from the virtio-win CD.
 foreach ($d in Get-PSDrive -PSProvider FileSystem) {
     $inf = Join-Path $d.Root 'NetKVM\w11\ARM64\netkvm.inf'

@@ -8,7 +8,7 @@ import urllib.request
 from pathlib import Path
 from xml.sax.saxutils import escape
 
-from . import config, vm
+from . import config, shell, vm
 from .config import MswError
 
 GUEST = Path(__file__).resolve().parent.parent / "guest"
@@ -23,22 +23,69 @@ def render(template, values):
     return template
 
 
+def new_password():
+    return "Msw-" + secrets.token_urlsafe(18)
+
+
+def signin_script(user, password):
+    """PowerShell that sets the password and signs in at every start.
+
+    The answer file signs in only once. Later "msw --vm --gui" stopped at a
+    sign-in screen, and after 42 days Windows would want a new password.
+    """
+    key = ("'HKLM:\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion"
+           "\\Winlogon'")
+    user, password = shell.ps_quote(user), shell.ps_quote(password)
+    lines = ["Set-LocalUser -Name %s -PasswordNeverExpires $true -Password "
+             "(ConvertTo-SecureString %s -AsPlainText -Force)"
+             % (user, password)]
+    for name, value in (("DefaultUserName", user),
+                        ("DefaultDomainName", "$env:COMPUTERNAME"),
+                        ("DefaultPassword", password),
+                        ("AutoAdminLogon", "'1'")):
+        lines.append("Set-ItemProperty %s -Name %s -Value %s"
+                     % (key, name, value))
+    # Windows stops signing in when this count reaches zero.
+    lines.append("Remove-ItemProperty %s -Name AutoLogonCount "
+                 "-ErrorAction SilentlyContinue" % key)
+    return "\n".join(lines)
+
+
+def reset_password(cfg):
+    """Give a Windows that was installed without a saved password a new one."""
+    password = new_password()
+    # Through standard input: other users of the Mac can see arguments.
+    source = "try { $ErrorActionPreference = 'Stop'; %s; 'msw-ok' } " \
+             "catch { \"$_\" }\n" \
+             % signin_script(cfg["user"], password).replace("\n", "; ")
+    done = subprocess.run(
+        vm.ssh_command(cfg) + ["powershell.exe -NoProfile -NonInteractive "
+                               "-OutputFormat Text -Command -"],
+        input=source, stdout=subprocess.PIPE, universal_newlines=True)
+    if "msw-ok" not in done.stdout.split():
+        raise MswError("could not set the Windows password: "
+                       + done.stdout.strip())
+    cfg["password"] = password
+    config.save(cfg)
+
+
 def make_answer_iso(cfg, edition, dest):
     pubkey = config.KEY.with_suffix(".pub").read_text().strip()
-    # Only needed for the first automatic logon; SSH uses the key afterwards.
-    password = "Msw-" + secrets.token_urlsafe(18)
     with tempfile.TemporaryDirectory(dir=str(config.HOME)) as tmp:
         src = Path(tmp) / "answer"
         src.mkdir()
         xml = (GUEST / "autounattend.xml").read_text()
         (src / "autounattend.xml").write_text(render(xml, {
             "USER": escape(cfg["user"]),
-            "PASSWORD": escape(password),
+            "PASSWORD": escape(cfg["password"]),
             "EDITION": escape(edition),
         }))
         ps1 = (GUEST / "msw-setup.ps1").read_text()
         (src / "msw-setup.ps1").write_text(
-            render(ps1, {"PUBKEY": pubkey.replace("'", "")}))
+            render(ps1, {
+                "PUBKEY": pubkey.replace("'", ""),
+                "SIGNIN": signin_script(cfg["user"], cfg["password"]),
+            }))
         if dest.exists():
             dest.unlink()
         subprocess.run(
@@ -98,6 +145,8 @@ def install(iso, virtio=None, disk_gb=64, edition="Windows 11 Pro"):
     subprocess.run([vm.qemu_binary("qemu-img"), "create", "-q", "-f", "qcow2",
                     str(config.DISK), "%dG" % disk_gb], check=True)
     shutil.copyfile(str(vm.firmware("edk2-aarch64-vars.fd")), str(config.VARS))
+    cfg["password"] = new_password()
+    config.save(cfg)
     make_answer_iso(cfg, edition, config.ANSWER_ISO)
 
     print("Installing %s. A window shows Windows Setup; leave it alone.\n"
