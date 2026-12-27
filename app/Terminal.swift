@@ -139,6 +139,8 @@ final class TerminalView: NSView, NSTextInputClient {
     private var regular: NSFont, bold: NSFont
     private var marked = ""  // what an input method is still composing
     private var anchor: Position?, head: Position?
+    private var heldSince: CFTimeInterval?  // when a picture began that is not shown yet
+    private var settled: DispatchWorkItem?
 
     init(screen: Screen, fontSize: CGFloat) {
         self.screen = screen
@@ -164,9 +166,26 @@ final class TerminalView: NSView, NSTextInputClient {
     }
 
     func feed<Bytes: Sequence>(_ bytes: Bytes) where Bytes.Element == UInt8 {
-        let follow = isAtBottom, dropped = screen.dropped
+        let dropped = screen.dropped, restarts = screen.restarts
         screen.feed(bytes)
         if screen.dropped != dropped { anchor = nil; head = nil }
+
+        // Wine's console sends one picture of an animation in several parts. Showing
+        // each part flickers, so keep the old picture until the new one is complete:
+        // nothing more for 16 ms, or 40 ms in all.
+        guard heldSince != nil || screen.restarts != restarts else { return present() }
+        let now = CACurrentMediaTime(), since = heldSince ?? now
+        heldSince = since
+        settled?.cancel()
+        if now - since > 0.04 { return present() }
+        let work = DispatchWorkItem { [weak self] in self?.present() }
+        settled = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.016, execute: work)
+    }
+
+    private func present() {
+        heldSince = nil
+        let follow = isAtBottom
         fit()
         if follow { scrollToBottom() }
         needsDisplay = true
