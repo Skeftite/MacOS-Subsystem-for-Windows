@@ -2,6 +2,10 @@
 
 Run Windows files on your Mac, the way `wsl` runs Linux on Windows.
 
+![Blender 3.6 for Windows running in a window on a Mac](docs/images/blender.png)
+
+*Blender 3.6 for Windows, running on a Mac with MSW.*
+
 ```
 msw app.exe              # run a program (also .msi, .bat, .cmd, .ps1, .lnk)
 msw setup.exe            # run an installer
@@ -39,6 +43,8 @@ icons; click one to run it, or right-click it to uninstall it. In a terminal,
 use `msw --uninstall "Blender 3.6"`, or `msw --uninstall` for the full list.
 **Mở ổ C:** shows the chosen bottle's `drive_c` in Finder.
 
+![The MSW window: a place to drop files, and a grid of installed programs](docs/images/app.png)
+
 While a file runs, the window shows its name, how long it has run and whether it
 is still starting. Many installers only start another program and end; that one
 is shown too, until it ends.
@@ -54,6 +60,8 @@ The app carries its own copy of `msw`, so rebuild it after changing the code.
 **Terminal** in the app (or ⌘N) opens a Windows command prompt in the chosen
 bottle. ⌘T adds a tab, ⌘C and ⌘V copy and paste, ⌘+ and ⌘- change the text
 size, and dropping a file types its Windows path.
+
+<img src="docs/images/terminal.png" width="560" alt="A Windows command prompt in MSW, listing a Mac folder and running a batch file">
 
 - It runs `cmd`. For PowerShell, install it as below and type `powershell`.
 - Wine's console keeps the size it started with. After resizing the window,
