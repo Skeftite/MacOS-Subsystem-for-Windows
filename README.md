@@ -35,8 +35,9 @@ For a new release, update `url`, `version` and `sha256` in `Formula/msw.rb`.
 
 `MSW.app` does the same without the terminal: drag in or choose an `.exe` or
 `.msi`. Programs installed in the chosen bottle appear in a grid with their
-icons; click one to run it. **Mở ổ C:** shows the chosen bottle's `drive_c` in
-Finder.
+icons; click one to run it, or right-click it to uninstall it. In a terminal,
+use `msw --uninstall "Blender 3.6"`, or `msw --uninstall` for the full list.
+**Mở ổ C:** shows the chosen bottle's `drive_c` in Finder.
 
 ```
 ./app/build.sh && cp -R app/build/MSW.app ~/Applications/

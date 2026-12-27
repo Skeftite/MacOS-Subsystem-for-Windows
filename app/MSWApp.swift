@@ -128,6 +128,45 @@ final class Model: ObservableObject {
         }
     }
 
+    /// Runs the program's own uninstaller, after asking.
+    func uninstall(_ program: Program) {
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = "Gỡ “\(program.name)”?"
+        alert.informativeText = "App sẽ bị xoá khỏi bottle “\(bottle == "default" ? "Mặc định" : bottle)”. " +
+            "Hãy đóng app này trước khi gỡ."
+        alert.addButton(withTitle: "Gỡ cài đặt").hasDestructiveAction = true
+        alert.addButton(withTitle: "Huỷ")
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        busy = true
+        message = "Đang gỡ \(program.name)…"
+        msw(["--bottle", bottle, "--uninstall", program.url.path], input: "y\n") { error in
+            self.busy = false
+            if let error, error.contains("no uninstaller found") {
+                self.message = "Không tìm thấy trình gỡ của \(program.name)."
+                self.chooseUninstall()
+            } else if let error {
+                self.message = error
+            } else if FileManager.default.fileExists(atPath: program.url.path) {
+                // Some uninstallers carry on in a window of their own.
+                self.message = "Nếu trình gỡ của \(program.name) đang mở, hãy làm tiếp trong cửa sổ đó."
+            } else {
+                self.icons[program.id] = nil
+                self.message = "Đã gỡ \(program.name)."
+            }
+        }
+    }
+
+    func chooseUninstall() {
+        let alert = NSAlert()
+        alert.messageText = "Mở danh sách gỡ cài đặt của Windows?"
+        alert.informativeText = "Danh sách này có mọi app Windows đã đăng ký trình gỡ trong bottle, để bạn tự chọn."
+        alert.addButton(withTitle: "Mở danh sách")
+        alert.addButton(withTitle: "Huỷ")
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        msw(["--bottle", bottle, "--uninstall"]) { error in if let error { self.message = error } }
+    }
+
     func setup() {
         let alert = NSAlert()
         alert.messageText = "Tải engine Windows?"
@@ -284,6 +323,16 @@ struct ContentView: View {
                         Text("Đã cài trong bottle “\(model.bottle == "default" ? "Mặc định" : model.bottle)”")
                             .font(.headline)
                         Spacer()
+                        Menu("Gỡ app", systemImage: "trash") {
+                            ForEach(model.installed) { program in
+                                Button("\(program.name)…") { model.uninstall(program) }
+                            }
+                            Divider()
+                            Button("App khác…") { model.chooseUninstall() }
+                        }
+                        .fixedSize()
+                        .disabled(model.busy || !model.hasEngine)
+                        .help("Gỡ một app Windows khỏi bottle này")
                         Button("Mở ổ C:", systemImage: "folder") { model.openDrive() }
                             .help("Mở drive_c của bottle này trong Finder")
                     }
@@ -291,7 +340,7 @@ struct ContentView: View {
                         Text("Chưa có app nào. Kéo file cài đặt vào khung ở trên để cài vào bottle này.")
                             .foregroundStyle(.secondary)
                     }
-                    grid(model.installed)
+                    grid(model.installed, canUninstall: true)
                     if !model.recent.isEmpty {
                         Text("Mở gần đây").font(.headline).padding(.top, 8)
                         grid(model.recent)
@@ -330,10 +379,12 @@ struct ContentView: View {
         }
     }
 
-    private func grid(_ programs: [Program]) -> some View {
+    private func grid(_ programs: [Program], canUninstall: Bool = false) -> some View {
         LazyVGrid(columns: [GridItem(.adaptive(minimum: 96), spacing: 8, alignment: .top)], spacing: 8) {
             ForEach(programs) { program in
-                ProgramTile(program: program, icon: model.icons[program.id]) { model.open(program.url) }
+                ProgramTile(program: program, icon: model.icons[program.id], canUninstall: canUninstall) {
+                    model.open(program.url)
+                }
             }
         }
     }
@@ -342,6 +393,7 @@ struct ContentView: View {
 struct ProgramTile: View {
     let program: Program
     let icon: NSImage?
+    let canUninstall: Bool
     let run: () -> Void
     // Not @State: its macro needs all of Xcode, not only the command line tools.
     @ObservedObject var model = Model.shared
@@ -373,6 +425,10 @@ struct ProgramTile: View {
         .contextMenu {
             Button("Chạy", action: run)
             Button("Hiện trong Finder") { NSWorkspace.shared.activateFileViewerSelecting([program.url]) }
+            if canUninstall {
+                Divider()
+                Button("Gỡ cài đặt…", role: .destructive) { model.uninstall(program) }.disabled(model.busy)
+            }
         }
     }
 }

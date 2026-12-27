@@ -6,7 +6,8 @@ import sys
 import tarfile
 from pathlib import Path
 
-from . import __version__, config, curl, install, shell, vm, wine
+from . import (__version__, config, curl, install, shell, uninstall, vm,
+               wine)
 from .config import MswError
 
 USAGE = """\
@@ -24,6 +25,7 @@ Run Windows files on your Mac (with Wine):
   msw --path FILE            print the Windows path of a Mac file
   msw --drivers              install DXVK and the Visual C++ runtimes
   msw --curl                 install curl for Windows
+  msw --uninstall [NAME]     remove an installed program, or choose from a list
   msw --unregister           delete MSW's Windows C: drive
   msw --version | --help
 
@@ -209,6 +211,10 @@ def dispatch_wine(args):
         wine.setup_drivers()
     elif name == "--curl":
         curl.setup()
+    elif name == "--uninstall":
+        if len(rest) > 1:
+            raise MswError("usage: msw --uninstall [NAME]")
+        return uninstall.uninstall(*rest)
     elif name == "--bottles":
         wine.list_bottles()
     elif name == "--add-bottle":
