@@ -38,6 +38,18 @@ final class Model: ObservableObject {
         Bundle.main.resourceURL!.appendingPathComponent("msw").path
     }
 
+    private var bottleFolder: URL {
+        mswHome.appendingPathComponent(bottle == "default" ? "prefix" : "bottles/\(bottle)")
+    }
+
+    /// Shows the chosen bottle's C: drive in Finder.
+    func openDrive() {
+        let drive = bottleFolder.appendingPathComponent("drive_c")
+        if !NSWorkspace.shared.open(drive) {
+            message = "Bottle này chưa có ổ C:. Chạy một app hoặc mở Terminal để tạo."
+        }
+    }
+
     func refresh() {
         let files = FileManager.default
         let engine = mswHome.appendingPathComponent("engine")
@@ -52,8 +64,7 @@ final class Model: ObservableObject {
         if !bottles.contains(bottle) { bottle = "default" }
 
         // Installers leave Start Menu shortcuts: those are the installed apps.
-        let root = bottle == "default"
-            ? mswHome.appendingPathComponent("prefix") : folder.appendingPathComponent(bottle)
+        let root = bottleFolder
         let drive = root.appendingPathComponent("drive_c")
         var menus = [drive.appendingPathComponent("ProgramData/Microsoft/Windows/Start Menu/Programs")]
         let users = drive.appendingPathComponent("users")
@@ -269,8 +280,13 @@ struct ContentView: View {
 
             ScrollView {
                 VStack(alignment: .leading, spacing: 10) {
-                    Text("Đã cài trong bottle “\(model.bottle == "default" ? "Mặc định" : model.bottle)”")
-                        .font(.headline)
+                    HStack {
+                        Text("Đã cài trong bottle “\(model.bottle == "default" ? "Mặc định" : model.bottle)”")
+                            .font(.headline)
+                        Spacer()
+                        Button("Mở ổ C:", systemImage: "folder") { model.openDrive() }
+                            .help("Mở drive_c của bottle này trong Finder")
+                    }
                     if model.installed.isEmpty {
                         Text("Chưa có app nào. Kéo file cài đặt vào khung ở trên để cài vào bottle này.")
                             .foregroundStyle(.secondary)
