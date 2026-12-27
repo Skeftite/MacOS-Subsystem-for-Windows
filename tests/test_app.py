@@ -23,5 +23,8 @@ class AppTests(unittest.TestCase):
     def test_screen(self):
         self.check("Screen.swift", "screen_test.swift")
 
+    def test_files(self):
+        self.check("WindowsFiles.swift", "files_test.swift")
+
     def test_icons(self):
         self.check("WindowsIcon.swift", "icon_test.swift")

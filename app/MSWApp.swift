@@ -40,8 +40,19 @@ final class Model: ObservableObject {
         Bundle.main.resourceURL!.appendingPathComponent("msw").path
     }
 
-    private var bottleFolder: URL {
+    private var bottleFolder: URL { folder(of: bottle) }
+
+    private func folder(of bottle: String) -> URL {
         mswHome.appendingPathComponent(bottle == "default" ? "prefix" : "bottles/\(bottle)")
+    }
+
+    /// Browses the chosen bottle's drives in MSW's own window.
+    func openExplorer() {
+        guard FileManager.default.fileExists(atPath: bottleFolder.appendingPathComponent("drive_c").path) else {
+            message = "Bottle này chưa có ổ C:. Chạy một app hoặc mở Terminal để tạo."
+            return
+        }
+        ExplorerController.start(bottle: bottle, root: bottleFolder)
     }
 
     /// Shows the chosen bottle's C: drive in Finder.
@@ -108,7 +119,8 @@ final class Model: ObservableObject {
         if panel.runModal() == .OK, let url = panel.url { open(url) }
     }
 
-    func open(_ url: URL) {
+    func open(_ url: URL, in chosen: String? = nil, remember: Bool = true) {
+        let bottle = chosen ?? self.bottle
         guard fileTypes.contains(url.pathExtension.lowercased()) else {
             message = "Chỉ mở được file \(fileTypes.map { "." + $0 }.joined(separator: ", "))."
             return
@@ -124,13 +136,13 @@ final class Model: ObservableObject {
             return
         }
         // Shortcuts are listed under installed apps already.
-        if url.pathExtension.lowercased() != "lnk" {
+        if remember && url.pathExtension.lowercased() != "lnk" {
             var list = UserDefaults.standard.stringArray(forKey: "recent") ?? []
             list.removeAll { $0 == url.path }
             UserDefaults.standard.set(Array(([url.path] + list).prefix(8)), forKey: "recent")
         }
         message = ""
-        let ready = FileManager.default.fileExists(atPath: bottleFolder.appendingPathComponent("system.reg").path)
+        let ready = FileManager.default.fileExists(atPath: folder(of: bottle).appendingPathComponent("system.reg").path)
         let run = Running(program: Program(url: url), firstRun: !ready)
         running.append(run)
         if !watching { watch() }
@@ -364,6 +376,7 @@ struct ContentView: View {
                 .fixedSize()
                 Button("Thêm bottle…") { model.addBottle() }
                 Spacer()
+                Button("File Explorer", systemImage: "list.bullet.rectangle") { model.openExplorer() }
                 Button("Terminal", systemImage: "terminal") { model.openTerminal() }
                 Button("Cài driver…") { model.setupDrivers() }
             }
@@ -417,7 +430,7 @@ struct ContentView: View {
                 .font(.caption).foregroundStyle(.secondary)
         }
         .padding(16)
-        .frame(minWidth: 420, minHeight: 520)
+        .frame(minWidth: 600, minHeight: 520)
         .onDrop(of: [.fileURL], isTargeted: $model.dropping) { providers in
             _ = providers.first?.loadObject(ofClass: URL.self) { url, _ in
                 if let url { DispatchQueue.main.async { model.open(url) } }
@@ -510,6 +523,7 @@ struct MSWApp: App {
             .commands {
                 CommandGroup(before: .newItem) {
                     Button("Terminal mới") { Model.shared.openTerminal() }.keyboardShortcut("n")
+                    Button("File Explorer mới") { Model.shared.openExplorer() }.keyboardShortcut("e")
                     Button("Tab mới") {
                         if let terminal = TerminalController.current { terminal.newTab() } else { Model.shared.openTerminal() }
                     }.keyboardShortcut("t")

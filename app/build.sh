@@ -11,7 +11,7 @@ cp icon/Assets.car icon/MSW.icns "$APP/Contents/Resources/"
 # Drawn by fileicons/draw.swift.
 cp fileicons/*.icns "$APP/Contents/Resources/"
 
-swiftc -O -parse-as-library MSWApp.swift Running.swift Terminal.swift Screen.swift WindowsIcon.swift -o "$APP/Contents/MacOS/MSW"
+swiftc -O -parse-as-library MSWApp.swift Running.swift Explorer.swift WindowsFiles.swift Terminal.swift Screen.swift WindowsIcon.swift -o "$APP/Contents/MacOS/MSW"
 # The app carries its own copy of the msw command.
 cp ../msw "$APP/Contents/Resources/msw"
 cp ../mswlib/*.py ../mswlib/*.m "$APP/Contents/Resources/mswlib/"

@@ -45,6 +45,12 @@ use `msw --uninstall "Blender 3.6"`, or `msw --uninstall` for the full list.
 
 ![The MSW window: a place to drop files, and a grid of installed programs](docs/images/app.png)
 
+**File Explorer** (⌘E) is MSW's own window for a bottle's drives, not Wine's
+`explorer.exe`. A double click runs a Windows file, or opens any other file in
+its Mac app. You can type a path such as `C:\users`, copy, rename, and move
+files to the Mac's Trash. It leaves alone what Windows needs, such as
+`C:\windows`.
+
 While a file runs, the window shows its name, how long it has run and whether it
 is still starting. Many installers only start another program and end; that one
 is shown too, until it ends.
