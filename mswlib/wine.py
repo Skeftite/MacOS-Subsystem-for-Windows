@@ -476,6 +476,16 @@ FREEZE_PATCHES = {
 }
 
 
+# Load mswmac.so (mswmac.m) with Wine's Mac driver: one more load command, in
+# the unused space after the others. It is a weak one: Wine works without it.
+MAC_APP_PATCHES = [
+    (16, "21000000f0100000", "2200000020110000"),   # count and size
+    (4368, "00" * 48,
+     "180000803000000018000000020000000000010000000100"
+     + b"@loader_path/mswmac.so".ljust(24, b"\0").hex()),
+]
+
+
 def patch_dll(path, patches):
     """Change the bytes of a Wine library, or do nothing.
 
@@ -517,6 +527,36 @@ def patch_engine():
             path = libs / "x86_64-unix" / name
             if path.exists():
                 patch_dll(path, patches)
+    patch_mac_app(libs / "x86_64-unix")
+
+
+def patch_mac_app(libs):
+    """Name programs in the Dock, and quit them with their last window."""
+    driver = libs / "winemac.so"
+    source = Path(__file__).with_name("mswmac.m")
+    if not driver.exists() or not source.exists():
+        return
+    built = libs / "mswmac.so"
+    stamp = libs / "mswmac.sha256"      # of the source it was built from
+    digest = checksum(source)
+    if not built.exists() or not stamp.exists() or \
+            stamp.read_text() != digest:
+        new = libs / ("mswmac.so.%d" % os.getpid())
+        try:
+            # /usr/bin/python3, which runs MSW, comes with this compiler.
+            subprocess.run(["/usr/bin/clang", "-arch", "x86_64",
+                            "-mmacosx-version-min=11.0", "-dynamiclib",
+                            "-fobjc-arc", "-Os", "-framework", "AppKit",
+                            "-o", str(new), str(source)], check=True,
+                           stdin=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            os.replace(str(new), str(built))
+            stamp.write_text(digest)
+        except (OSError, subprocess.CalledProcessError):
+            return      # programs still run, as "wine"
+        finally:
+            if new.exists():
+                new.unlink()
+    patch_dll(driver, MAC_APP_PATCHES)
 
 
 def link_user_classes(user, system):

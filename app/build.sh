@@ -14,7 +14,7 @@ cp fileicons/*.icns "$APP/Contents/Resources/"
 swiftc -O -parse-as-library MSWApp.swift Terminal.swift Screen.swift WindowsIcon.swift -o "$APP/Contents/MacOS/MSW"
 # The app carries its own copy of the msw command.
 cp ../msw "$APP/Contents/Resources/msw"
-cp ../mswlib/*.py "$APP/Contents/Resources/mswlib/"
+cp ../mswlib/*.py ../mswlib/*.m "$APP/Contents/Resources/mswlib/"
 cp Info.plist "$APP/Contents/Info.plist"
 codesign --force --sign - "$APP"
 echo "built $(pwd)/$APP"

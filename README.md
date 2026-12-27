@@ -54,6 +54,13 @@ size, and dropping a file types its Windows path.
   open a new tab to use the new size.
 - Wine's console shows emoji as `��`.
 
+### Closing programs
+
+The Dock and the menu bar show a program's own name, such as Gemini. Closing its
+last window quits it, together with the helpers in its folder. This includes
+programs that would keep running in the background on Windows, such as chat apps
+that close to the tray.
+
 ### Keyboard
 
 In Windows programs the left ⌘ is Ctrl, so ⌘C and ⌘V copy and paste. The right

@@ -103,13 +103,17 @@ class EngineTests(unittest.TestCase):
             for patches in table.values():
                 for _, old, new in patches:
                     self.assertEqual(len(old), len(new))
+        for _, old, new in wine.MAC_APP_PATCHES:
+            self.assertEqual(len(old), len(new))
 
     def test_patches_of_one_file_do_not_overlap(self):
         # Each table is applied only if all its original bytes are there.
         spans = sorted((offset, offset + len(old) // 2)
-                       for table in (wine.CLIPBOARD_PATCHES,
-                                     wine.FREEZE_PATCHES)
-                       for offset, old, _ in table.get("winemac.so", []))
+                       for patches in (
+                           wine.CLIPBOARD_PATCHES["winemac.so"],
+                           wine.FREEZE_PATCHES["winemac.so"],
+                           wine.MAC_APP_PATCHES)
+                       for offset, old, _ in patches)
         for (_, end), (start, _) in zip(spans, spans[1:]):
             self.assertLessEqual(end, start)
 
@@ -133,6 +137,29 @@ class EngineTests(unittest.TestCase):
                     wine.patch_dll(path, [(1, "09", "05")])
             self.assertEqual(path.read_bytes(), b"\x01\x09\x03")
             self.assertEqual(len(list(Path(d).iterdir())), 1)
+
+    def test_mac_app_addon_is_built_once_and_is_optional(self):
+        with tempfile.TemporaryDirectory() as d, \
+                mock.patch.object(wine, "patch_dll") as patch:
+            libs = Path(d)
+            wine.patch_mac_app(libs)            # no Mac driver
+            self.assertEqual(list(libs.iterdir()), [])
+            (libs / "winemac.so").write_bytes(b"")
+            with mock.patch.object(wine.subprocess, "run",
+                                   side_effect=OSError):
+                wine.patch_mac_app(libs)        # no compiler
+            patch.assert_not_called()
+            self.assertEqual([p.name for p in libs.iterdir()], ["winemac.so"])
+            wine.patch_mac_app(libs)
+            self.assertTrue((libs / "mswmac.so").exists())
+            with mock.patch.object(wine.subprocess, "run") as run:
+                wine.patch_mac_app(libs)
+                run.assert_not_called()         # already built
+                (libs / "mswmac.sha256").write_text("older")
+                run.side_effect = OSError
+                wine.patch_mac_app(libs)
+                run.assert_called_once()
+            self.assertEqual(patch.call_count, 2)
 
     def test_command_key_becomes_ctrl_unless_already_chosen(self):
         with tempfile.TemporaryDirectory() as d, \
