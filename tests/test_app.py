@@ -1,3 +1,5 @@
+import json
+import plistlib
 import shutil
 import subprocess
 import tempfile
@@ -28,3 +30,24 @@ class AppTests(unittest.TestCase):
 
     def test_icons(self):
         self.check("WindowsIcon.swift", "icon_test.swift")
+
+    def test_everything_is_translated(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            subprocess.run(["swiftc", "-parse-as-library", "-emit-module",
+                            "-emit-module-path", tmp + "/MSW.swiftmodule",
+                            "-module-name", "MSW", "-emit-localized-strings",
+                            "-emit-localized-strings-path", tmp] +
+                           [str(p) for p in (ROOT / "app").glob("*.swift")],
+                           check=True)
+            used = {string["key"] for data in Path(tmp).glob("*.stringsdata")
+                    for table in json.loads(data.read_text())["tables"].values()
+                    for string in table}
+        # Only names, punctuation and values: the same in every language.
+        used -= {"", "MSW", "Bottle", "Terminal", "File Explorer", "…",
+                 "%@…", "%@: %@"}
+        done = subprocess.run(
+            ["plutil", "-convert", "xml1", "-o", "-",
+             str(ROOT / "app" / "vi.lproj" / "Localizable.strings")],
+            stdout=subprocess.PIPE, check=True)
+        self.assertIn("Cancel", used)
+        self.assertEqual(used, set(plistlib.loads(done.stdout)))

@@ -41,7 +41,11 @@ For a new release, update `url`, `version` and `sha256` in `Formula/msw.rb`.
 `.msi`. Programs installed in the chosen bottle appear in a grid with their
 icons; click one to run it, or right-click it to uninstall it. In a terminal,
 use `msw --uninstall "Blender 3.6"`, or `msw --uninstall` for the full list.
-**Mở ổ C:** shows the chosen bottle's `drive_c` in Finder.
+**Open C: Drive** shows the chosen bottle's `drive_c` in Finder.
+
+The app follows the language of your Mac: Vietnamese, or English for any other.
+To choose one for MSW alone, use System Settings > General > Language & Region >
+Applications.
 
 ![The MSW window: a place to drop files, and a grid of installed programs](docs/images/app.png)
 

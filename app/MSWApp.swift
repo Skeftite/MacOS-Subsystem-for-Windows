@@ -6,6 +6,10 @@ let fileTypes = ["exe", "msi", "bat", "cmd", "lnk"]
 let home = FileManager.default.homeDirectoryForCurrentUser
 let mswHome = home.appendingPathComponent(".msw")
 
+func bottleName(_ bottle: String) -> String {
+    bottle == "default" ? String(localized: "Default") : bottle
+}
+
 struct Program: Identifiable {
     let url: URL
     var id: String { url.path }
@@ -49,7 +53,7 @@ final class Model: ObservableObject {
     /// Browses the chosen bottle's drives in MSW's own window.
     func openExplorer() {
         guard FileManager.default.fileExists(atPath: bottleFolder.appendingPathComponent("drive_c").path) else {
-            message = "Bottle này chưa có ổ C:. Chạy một app hoặc mở Terminal để tạo."
+            message = String(localized: "This bottle has no C: drive yet. Run an app or open Terminal to create it.")
             return
         }
         ExplorerController.start(bottle: bottle, root: bottleFolder)
@@ -59,7 +63,7 @@ final class Model: ObservableObject {
     func openDrive() {
         let drive = bottleFolder.appendingPathComponent("drive_c")
         if !NSWorkspace.shared.open(drive) {
-            message = "Bottle này chưa có ổ C:. Chạy một app hoặc mở Terminal để tạo."
+            message = String(localized: "This bottle has no C: drive yet. Run an app or open Terminal to create it.")
         }
     }
 
@@ -113,7 +117,7 @@ final class Model: ObservableObject {
 
     func choose() {
         let panel = NSOpenPanel()
-        panel.title = "Chọn file Windows"
+        panel.title = String(localized: "Choose a Windows file")
         panel.allowedContentTypes = fileTypes.compactMap { UTType(filenameExtension: $0) }
         panel.directoryURL = home.appendingPathComponent("Downloads")
         if panel.runModal() == .OK, let url = panel.url { open(url) }
@@ -122,17 +126,17 @@ final class Model: ObservableObject {
     func open(_ url: URL, in chosen: String? = nil, remember: Bool = true) {
         let bottle = chosen ?? self.bottle
         guard fileTypes.contains(url.pathExtension.lowercased()) else {
-            message = "Chỉ mở được file \(fileTypes.map { "." + $0 }.joined(separator: ", "))."
+            message = String(localized: "MSW can only open \(fileTypes.map { "." + $0 }.joined(separator: ", ")) files.")
             return
         }
         refresh()
         guard hasEngine else {
-            message = "Chưa có engine. Bấm “Cài engine” trước."
+            message = String(localized: "The engine is not installed. Click “Install Engine” first.")
             return
         }
         // A second click while nothing shows yet would start it twice.
         if let run = running.first(where: { $0.program.url == url && !$0.hasShownWindow && !$0.commandEnded }) {
-            message = "\(run.program.url.lastPathComponent) đang khởi động rồi, hãy chờ cửa sổ của nó."
+            message = String(localized: "\(run.program.url.lastPathComponent) is already starting. Wait for its window.")
             return
         }
         // Shortcuts are listed under installed apps already.
@@ -160,7 +164,7 @@ final class Model: ObservableObject {
 
     private func removeEnded() {
         for run in running where run.commandEnded && run.names.isEmpty {
-            message = "\(run.program.url.lastPathComponent) đã đóng."
+            message = String(localized: "\(run.program.url.lastPathComponent) has closed.")
             running.removeAll { $0.id == run.id }
         }
     }
@@ -193,78 +197,75 @@ final class Model: ObservableObject {
     func uninstall(_ program: Program) {
         let alert = NSAlert()
         alert.alertStyle = .warning
-        alert.messageText = "Gỡ “\(program.name)”?"
-        alert.informativeText = "App sẽ bị xoá khỏi bottle “\(bottle == "default" ? "Mặc định" : bottle)”. " +
-            "Hãy đóng app này trước khi gỡ."
-        alert.addButton(withTitle: "Gỡ cài đặt").hasDestructiveAction = true
-        alert.addButton(withTitle: "Huỷ")
+        alert.messageText = String(localized: "Uninstall “\(program.name)”?")
+        alert.informativeText = String(localized: "This removes the app from the bottle “\(bottleName(bottle))”. Close the app first.")
+        alert.addButton(withTitle: String(localized: "Uninstall")).hasDestructiveAction = true
+        alert.addButton(withTitle: String(localized: "Cancel"))
         guard alert.runModal() == .alertFirstButtonReturn else { return }
         busy = true
-        message = "Đang gỡ \(program.name)…"
+        message = String(localized: "Uninstalling \(program.name)…")
         msw(["--bottle", bottle, "--uninstall", program.url.path], input: "y\n") { error in
             self.busy = false
             if let error, error.contains("no uninstaller found") {
-                self.message = "Không tìm thấy trình gỡ của \(program.name)."
+                self.message = String(localized: "No uninstaller found for \(program.name).")
                 self.chooseUninstall()
             } else if let error {
                 self.message = error
             } else if FileManager.default.fileExists(atPath: program.url.path) {
                 // Some uninstallers carry on in a window of their own.
-                self.message = "Nếu trình gỡ của \(program.name) đang mở, hãy làm tiếp trong cửa sổ đó."
+                self.message = String(localized: "If the uninstaller of \(program.name) is open, continue in its window.")
             } else {
                 self.icons[program.id] = nil
-                self.message = "Đã gỡ \(program.name)."
+                self.message = String(localized: "Uninstalled \(program.name).")
             }
         }
     }
 
     func chooseUninstall() {
         let alert = NSAlert()
-        alert.messageText = "Mở danh sách gỡ cài đặt của Windows?"
-        alert.informativeText = "Danh sách này có mọi app Windows đã đăng ký trình gỡ trong bottle, để bạn tự chọn."
-        alert.addButton(withTitle: "Mở danh sách")
-        alert.addButton(withTitle: "Huỷ")
+        alert.messageText = String(localized: "Open the Windows list of programs to uninstall?")
+        alert.informativeText = String(localized: "It lists every Windows app in the bottle that has registered an uninstaller, for you to choose from.")
+        alert.addButton(withTitle: String(localized: "Open List"))
+        alert.addButton(withTitle: String(localized: "Cancel"))
         guard alert.runModal() == .alertFirstButtonReturn else { return }
         msw(["--bottle", bottle, "--uninstall"]) { error in if let error { self.message = error } }
     }
 
     func setup() {
         let alert = NSAlert()
-        alert.messageText = "Tải engine Windows?"
-        alert.informativeText = "Wine 11.23 (226 MB) và DXVK-macOS (3 MB) từ GitHub của Gcenx. " +
-            "Đây là bản do cộng đồng build, chưa được Apple công chứng."
-        alert.addButton(withTitle: "Tải và cài")
-        alert.addButton(withTitle: "Huỷ")
+        alert.messageText = String(localized: "Download the Windows engine?")
+        alert.informativeText = String(localized: "Wine 11.23 (226 MB) and DXVK-macOS (3 MB) from Gcenx’s GitHub. The community builds them; Apple has not notarized them.")
+        alert.addButton(withTitle: String(localized: "Download and Install"))
+        alert.addButton(withTitle: String(localized: "Cancel"))
         guard alert.runModal() == .alertFirstButtonReturn else { return }
         busy = true
-        message = "Đang tải và cài engine…"
+        message = String(localized: "Downloading and installing the engine…")
         msw(["--setup"], input: "y\ny\n") { error in
             self.busy = false
-            self.message = error ?? "Đã cài engine."
+            self.message = error ?? String(localized: "Installed the engine.")
             self.refresh()
         }
     }
 
     func addBottle() {
         let alert = NSAlert()
-        alert.messageText = "Thêm bottle"
-        alert.informativeText = "Mỗi bottle là một ổ C: riêng. Tạo bottle trống, " +
-            "hoặc chép một bottle Wine/CrossOver có sẵn."
+        alert.messageText = String(localized: "Add Bottle")
+        alert.informativeText = String(localized: "Each bottle is a separate C: drive. Create an empty one, or copy an existing Wine or CrossOver bottle.")
         let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 240, height: 24))
-        field.placeholderString = "Tên (chữ không dấu, số, - hoặc _)"
+        field.placeholderString = String(localized: "Name (letters A–Z, digits, - or _)")
         alert.accessoryView = field
         alert.window.initialFirstResponder = field
-        alert.addButton(withTitle: "Tạo mới")
-        alert.addButton(withTitle: "Chép từ thư mục…")
-        alert.addButton(withTitle: "Huỷ")
+        alert.addButton(withTitle: String(localized: "Create New"))
+        alert.addButton(withTitle: String(localized: "Copy from Folder…"))
+        alert.addButton(withTitle: String(localized: "Cancel"))
         let answer = alert.runModal()
         guard answer != .alertThirdButtonReturn else { return }
         let name = field.stringValue.trimmingCharacters(in: .whitespaces)
-        guard !name.isEmpty else { message = "Bottle cần có tên."; return }
+        guard !name.isEmpty else { message = String(localized: "A bottle needs a name."); return }
         var arguments = ["--add-bottle", name]
         if answer == .alertSecondButtonReturn {
             let panel = NSOpenPanel()
-            panel.title = "Chọn thư mục bottle (có drive_c bên trong)"
+            panel.title = String(localized: "Choose a bottle folder (with drive_c inside)")
             panel.canChooseDirectories = true
             panel.canChooseFiles = false
             panel.showsHiddenFiles = true
@@ -272,10 +273,10 @@ final class Model: ObservableObject {
             arguments.append(url.path)
         }
         busy = true
-        message = "Đang thêm bottle \(name)… (có thể mất vài phút)"
+        message = String(localized: "Adding bottle \(name)… (this can take a few minutes)")
         msw(arguments) { error in
             self.busy = false
-            self.message = error ?? "Đã thêm bottle \(name)."
+            self.message = error ?? String(localized: "Added bottle \(name).")
             self.refresh()
             if error == nil { self.bottle = name }
         }
@@ -283,31 +284,30 @@ final class Model: ObservableObject {
 
     func setupDrivers() {
         let alert = NSAlert()
-        alert.messageText = "Cài driver cho bottle “\(bottle)”?"
-        alert.informativeText = "Tải Visual C++ runtime từ Microsoft (khoảng 40 MB) và DXVK nếu còn thiếu. " +
-            "Driver phần cứng của Windows (.sys, .inf) không dùng được trên Mac."
-        alert.addButton(withTitle: "Tải và cài")
-        alert.addButton(withTitle: "Huỷ")
+        alert.messageText = String(localized: "Install drivers in the bottle “\(bottleName(bottle))”?")
+        alert.informativeText = String(localized: "Downloads the Visual C++ runtimes from Microsoft (about 40 MB), and DXVK if it is missing. Windows hardware drivers (.sys, .inf) do not work on a Mac.")
+        alert.addButton(withTitle: String(localized: "Download and Install"))
+        alert.addButton(withTitle: String(localized: "Cancel"))
         guard alert.runModal() == .alertFirstButtonReturn else { return }
         busy = true
-        message = "Đang cài driver…"
+        message = String(localized: "Installing drivers…")
         msw(["--bottle", bottle, "--drivers"], input: "y\n") { error in
             self.busy = false
-            self.message = error ?? "Đã cài driver."
+            self.message = error ?? String(localized: "Installed the drivers.")
         }
     }
 
     func openTerminal() {
         refresh()
         guard hasEngine else {
-            message = "Chưa có engine. Bấm “Cài engine” trước."
+            message = String(localized: "The engine is not installed. Click “Install Engine” first.")
             return
         }
         TerminalController.start(bottle: bottle)
     }
 
     func stopAll() {
-        msw(["--shutdown"]) { error in self.message = error ?? "Đã tắt mọi app Windows." }
+        msw(["--shutdown"]) { error in self.message = error ?? String(localized: "Quit all Windows apps.") }
     }
 
     private func msw(_ arguments: [String], folder: URL = home, input: String? = nil,
@@ -336,7 +336,7 @@ final class Model: ObservableObject {
             let error = text.split(separator: "\n").last { $0.hasPrefix("msw: ") }
             DispatchQueue.main.async {
                 done(finished.terminationStatus == 0 ? nil
-                     : error.map(String.init) ?? "Đã kết thúc với mã \(finished.terminationStatus).")
+                     : error.map(String.init) ?? String(localized: "Ended with code \(finished.terminationStatus)."))
                 self.refresh()
             }
         }
@@ -345,7 +345,7 @@ final class Model: ObservableObject {
             if let input { pipe.fileHandleForWriting.write(Data(input.utf8)) }
             try? pipe.fileHandleForWriting.close()
         } catch {
-            done("Không chạy được msw: \(error.localizedDescription)")
+            done(String(localized: "Could not run msw: \(error.localizedDescription)"))
         }
     }
 }
@@ -358,8 +358,8 @@ struct ContentView: View {
             VStack(spacing: 10) {
                 Image(systemName: "arrow.down.app").font(.system(size: 40))
                     .foregroundStyle(.tint)
-                Text("Kéo file .exe hoặc .msi vào đây").font(.headline)
-                Button("Chọn file…") { model.choose() }
+                Text("Drop an .exe or .msi file here").font(.headline)
+                Button("Choose File…") { model.choose() }
                     .buttonStyle(.borderedProminent).controlSize(.large)
             }
             .frame(maxWidth: .infinity).padding(.vertical, 22)
@@ -371,43 +371,43 @@ struct ContentView: View {
 
             HStack {
                 Picker("Bottle", selection: $model.bottle) {
-                    ForEach(model.bottles, id: \.self) { Text($0 == "default" ? "Mặc định" : $0).tag($0) }
+                    ForEach(model.bottles, id: \.self) { Text(bottleName($0)).tag($0) }
                 }
                 .fixedSize()
-                Button("Thêm bottle…") { model.addBottle() }
+                Button("Add Bottle…") { model.addBottle() }
                 Spacer()
                 Button("File Explorer", systemImage: "list.bullet.rectangle") { model.openExplorer() }
                 Button("Terminal", systemImage: "terminal") { model.openTerminal() }
-                Button("Cài driver…") { model.setupDrivers() }
+                Button("Install Drivers…") { model.setupDrivers() }
             }
             .disabled(model.busy || !model.hasEngine)
 
             ScrollView {
                 VStack(alignment: .leading, spacing: 10) {
                     HStack {
-                        Text("Đã cài trong bottle “\(model.bottle == "default" ? "Mặc định" : model.bottle)”")
+                        Text("Installed in the bottle “\(bottleName(model.bottle))”")
                             .font(.headline)
                         Spacer()
-                        Menu("Gỡ app", systemImage: "trash") {
+                        Menu("Uninstall App", systemImage: "trash") {
                             ForEach(model.installed) { program in
                                 Button("\(program.name)…") { model.uninstall(program) }
                             }
                             Divider()
-                            Button("App khác…") { model.chooseUninstall() }
+                            Button("Another App…") { model.chooseUninstall() }
                         }
                         .fixedSize()
                         .disabled(model.busy || !model.hasEngine)
-                        .help("Gỡ một app Windows khỏi bottle này")
-                        Button("Mở ổ C:", systemImage: "folder") { model.openDrive() }
-                            .help("Mở drive_c của bottle này trong Finder")
+                        .help("Uninstall a Windows app from this bottle")
+                        Button("Open C: Drive", systemImage: "folder") { model.openDrive() }
+                            .help("Show this bottle’s drive_c in Finder")
                     }
                     if model.installed.isEmpty {
-                        Text("Chưa có app nào. Kéo file cài đặt vào khung ở trên để cài vào bottle này.")
+                        Text("No apps yet. Drop an installer on the box above to install it in this bottle.")
                             .foregroundStyle(.secondary)
                     }
                     grid(model.installed, canUninstall: true)
                     if !model.recent.isEmpty {
-                        Text("Mở gần đây").font(.headline).padding(.top, 8)
+                        Text("Recently Opened").font(.headline).padding(.top, 8)
                         grid(model.recent)
                     }
                 }
@@ -420,13 +420,13 @@ struct ContentView: View {
             }
             HStack {
                 if !model.hasEngine {
-                    Button("Cài engine") { model.setup() }.disabled(model.busy)
+                    Button("Install Engine") { model.setup() }.disabled(model.busy)
                 }
                 if model.busy { ProgressView().controlSize(.small) }
                 Spacer()
-                Button("Tắt tất cả") { model.stopAll() }.disabled(!model.hasEngine)
+                Button("Quit All") { model.stopAll() }.disabled(!model.hasEngine)
             }
-            Text("Chỉ chạy file bạn tin tưởng: app Windows đọc và xoá được file trên Mac.")
+            Text("Only run files you trust: Windows apps can read and delete files on your Mac.")
                 .font(.caption).foregroundStyle(.secondary)
         }
         .padding(16)
@@ -486,13 +486,13 @@ struct ProgramTile: View {
         .onHover { inside in
             if inside { model.hovered = program.id } else if model.hovered == program.id { model.hovered = nil }
         }
-        .help("Chạy \(program.name)")
+        .help("Run \(program.name)")
         .contextMenu {
-            Button("Chạy", action: run)
-            Button("Hiện trong Finder") { NSWorkspace.shared.activateFileViewerSelecting([program.url]) }
+            Button("Run", action: run)
+            Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([program.url]) }
             if canUninstall {
                 Divider()
-                Button("Gỡ cài đặt…", role: .destructive) { model.uninstall(program) }.disabled(model.busy)
+                Button("Uninstall…", role: .destructive) { model.uninstall(program) }.disabled(model.busy)
             }
         }
     }
@@ -522,16 +522,16 @@ struct MSWApp: App {
         Window("MSW", id: "main") { ContentView() }
             .commands {
                 CommandGroup(before: .newItem) {
-                    Button("Terminal mới") { Model.shared.openTerminal() }.keyboardShortcut("n")
-                    Button("File Explorer mới") { Model.shared.openExplorer() }.keyboardShortcut("e")
-                    Button("Tab mới") {
+                    Button("New Terminal") { Model.shared.openTerminal() }.keyboardShortcut("n")
+                    Button("New File Explorer") { Model.shared.openExplorer() }.keyboardShortcut("e")
+                    Button("New Tab") {
                         if let terminal = TerminalController.current { terminal.newTab() } else { Model.shared.openTerminal() }
                     }.keyboardShortcut("t")
                 }
                 CommandGroup(before: .toolbar) {
-                    Button("Chữ to hơn") { TerminalController.current?.zoom(by: 1) }.keyboardShortcut("+")
-                    Button("Chữ nhỏ hơn") { TerminalController.current?.zoom(by: -1) }.keyboardShortcut("-")
-                    Button("Cỡ chữ gốc") { TerminalController.current?.zoom(by: nil) }.keyboardShortcut("0")
+                    Button("Bigger Text") { TerminalController.current?.zoom(by: 1) }.keyboardShortcut("+")
+                    Button("Smaller Text") { TerminalController.current?.zoom(by: -1) }.keyboardShortcut("-")
+                    Button("Default Text Size") { TerminalController.current?.zoom(by: nil) }.keyboardShortcut("0")
                 }
             }
     }

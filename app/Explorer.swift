@@ -39,8 +39,8 @@ final class ExplorerModel: ObservableObject {
         self.root = root
         drives = WindowsDrives(bottle: root)
         let user = root.appendingPathComponent("drive_c/users/\(NSUserName())")
-        quick = [("Desktop", "menubar.dock.rectangle", "Desktop"), ("Tải về", "arrow.down.circle", "Downloads"),
-                 ("Tài liệu", "doc.text", "Documents"), ("Ảnh", "photo", "Pictures")]
+        quick = [("Desktop", "menubar.dock.rectangle", "Desktop"), (String(localized: "Downloads"), "arrow.down.circle", "Downloads"),
+                 (String(localized: "Documents"), "doc.text", "Documents"), (String(localized: "Pictures"), "photo", "Pictures")]
             .map { ($0.0, $0.1, user.appendingPathComponent($0.2)) }
     }
 
@@ -70,7 +70,7 @@ final class ExplorerModel: ObservableObject {
                            ?? drives.windowsPath(url) : url.lastPathComponent, url))
             url = above ?? Self.computer
         }
-        return [("PC này", Self.computer)] + places.reversed()
+        return [(String(localized: "This PC"), Self.computer)] + places.reversed()
     }
 
     func go(_ url: URL) {
@@ -93,9 +93,9 @@ final class ExplorerModel: ObservableObject {
 
     func goToAddress() {
         typing = false
-        if ["pc này", "this pc"].contains(address.lowercased()) { return go(Self.computer) }
+        if ["this pc", String(localized: "This PC").lowercased()].contains(address.lowercased()) { return go(Self.computer) }
         guard let url = drives.url(address), FileManager.default.fileExists(atPath: url.path) else {
-            error = "Không tìm thấy “\(address)”."
+            error = String(localized: "“\(address)” was not found.")
             return
         }
         if WindowsDrives.isFolder(url) { go(url) } else { open(url); address = drives.windowsPath(folder) }
@@ -113,7 +113,7 @@ final class ExplorerModel: ObservableObject {
     }
 
     func showPlace() {
-        address = isComputer ? "PC này" : drives.windowsPath(folder)
+        address = isComputer ? String(localized: "This PC") : drives.windowsPath(folder)
         titleChanged(trail.last!.name)
     }
 
@@ -133,7 +133,7 @@ final class ExplorerModel: ObservableObject {
                     self.selection.formIntersection(files.map(\.id))
                 case .failure(let problem):
                     self.files = []
-                    self.error = "Không mở được thư mục: \(problem.localizedDescription)"
+                    self.error = String(localized: "Could not open the folder: \(problem.localizedDescription)")
                 }
             }
         }
@@ -165,7 +165,7 @@ final class ExplorerModel: ObservableObject {
         if fileTypes.contains(url.pathExtension.lowercased()) {
             Model.shared.open(url, in: bottle, remember: false)
         } else if !NSWorkspace.shared.open(url) {
-            error = "Không có app Mac nào mở được \(url.lastPathComponent)."
+            error = String(localized: "No Mac app can open \(url.lastPathComponent).")
         }
     }
 
@@ -199,7 +199,7 @@ final class ExplorerModel: ObservableObject {
         alert.accessoryView = field
         alert.window.initialFirstResponder = field
         alert.addButton(withTitle: button)
-        alert.addButton(withTitle: "Huỷ")
+        alert.addButton(withTitle: String(localized: "Cancel"))
         guard alert.runModal() == .alertFirstButtonReturn else { return nil }
         let answer = field.stringValue.trimmingCharacters(in: .whitespaces)
         if let problem = WindowsFile.problem(withName: answer) { error = problem; return nil }
@@ -207,33 +207,33 @@ final class ExplorerModel: ObservableObject {
     }
 
     func newFolder() {
-        guard let name = ask("Thư mục mới", name: "Thư mục mới", button: "Tạo") else { return }
+        guard let name = ask(String(localized: "New Folder"), name: String(localized: "New Folder"), button: String(localized: "Create")) else { return }
         attempt {
             try FileManager.default.createDirectory(at: folder.appendingPathComponent(name), withIntermediateDirectories: false)
         }
     }
 
     func newTextFile() {
-        attempt { try Data().write(to: WindowsFile.free("Tài liệu mới.txt", in: folder), options: .withoutOverwriting) }
+        attempt { try Data().write(to: WindowsFile.free(String(localized: "New Document.txt"), in: folder), options: .withoutOverwriting) }
     }
 
     func rename(_ file: WindowsFile) {
-        guard !drives.isProtected(file.url) else { error = "Windows cần “\(file.name)”, nên không đổi tên được."; return }
-        guard let name = ask("Đổi tên “\(file.name)”", name: file.name, button: "Đổi tên"), name != file.name else { return }
+        guard !drives.isProtected(file.url) else { error = String(localized: "Windows needs “\(file.name)”, so it cannot be renamed."); return }
+        guard let name = ask(String(localized: "Rename “\(file.name)”"), name: file.name, button: String(localized: "Rename")), name != file.name else { return }
         attempt { try FileManager.default.moveItem(at: file.url, to: folder.appendingPathComponent(name)) }
     }
 
     func trash(_ files: [WindowsFile]) {
         guard !files.isEmpty else { return }
         if let file = files.first(where: { drives.isProtected($0.url) }) {
-            error = "Windows cần “\(file.name)”, nên không xoá được."
+            error = String(localized: "Windows needs “\(file.name)”, so it cannot be deleted.")
             return
         }
         let alert = NSAlert()
-        alert.messageText = files.count == 1 ? "Chuyển “\(files[0].name)” vào Thùng rác?" : "Chuyển \(files.count) mục vào Thùng rác?"
-        alert.informativeText = "Bạn có thể lấy lại từ Thùng rác của Mac."
-        alert.addButton(withTitle: "Chuyển vào Thùng rác").hasDestructiveAction = true
-        alert.addButton(withTitle: "Huỷ")
+        alert.messageText = files.count == 1 ? String(localized: "Move “\(files[0].name)” to the Trash?") : String(localized: "Move \(items(files.count)) to the Trash?")
+        alert.informativeText = String(localized: "You can put it back from the Mac’s Trash.")
+        alert.addButton(withTitle: String(localized: "Move to Trash")).hasDestructiveAction = true
+        alert.addButton(withTitle: String(localized: "Cancel"))
         guard alert.runModal() == .alertFirstButtonReturn else { return }
         attempt { for file in files { try FileManager.default.trashItem(at: file.url, resultingItemURL: nil) } }
     }
@@ -247,7 +247,7 @@ final class ExplorerModel: ObservableObject {
 
     func cut(_ files: [WindowsFile]) {
         if let file = files.first(where: { drives.isProtected($0.url) }) {
-            error = "Windows cần “\(file.name)”, nên không cắt được."
+            error = String(localized: "Windows needs “\(file.name)”, so it cannot be cut.")
             return
         }
         copy(files)
@@ -268,13 +268,13 @@ final class ExplorerModel: ObservableObject {
         let urls = move ? urls.filter { $0.deletingLastPathComponent().path != folder.path } : urls
         guard !urls.isEmpty, !isComputer else { return }
         let target = folder
-        error = "Đang \(move ? "chuyển" : "chép") \(urls.count) mục…"
+        error = move ? String(localized: "Moving \(items(urls.count))…") : String(localized: "Copying \(items(urls.count))…")
         DispatchQueue.global(qos: .userInitiated).async {
             var problem = ""
             for url in urls {
                 let inside = target.resolvingSymlinksInPath().path + "/"
                 if inside.hasPrefix(url.resolvingSymlinksInPath().path + "/") {
-                    problem = "Không đưa được một thư mục vào chính nó."
+                    problem = String(localized: "A folder cannot go into itself.")
                     continue
                 }
                 let place = WindowsFile.free(url.lastPathComponent, in: target)
@@ -288,6 +288,13 @@ final class ExplorerModel: ObservableObject {
         }
     }
     private struct Failure: LocalizedError { let errorDescription: String? }
+}
+
+private func items(_ count: Int) -> String {
+    count == 1 ? String(localized: "1 item") : String(localized: "\(count) items")
+}
+private func drives(_ count: Int) -> String {
+    count == 1 ? String(localized: "1 drive") : String(localized: "\(count) drives")
 }
 
 struct ExplorerView: View {
@@ -319,17 +326,17 @@ struct ExplorerView: View {
 
     private var navigation: some View {
         HStack(spacing: 4) {
-            Button("Quay lại", systemImage: "arrow.left") { model.goBack() }
-                .disabled(model.back.isEmpty).keyboardShortcut("[").help("Quay lại (⌘[)")
-            Button("Tiến tới", systemImage: "arrow.right") { model.goForward() }
-                .disabled(model.forward.isEmpty).keyboardShortcut("]").help("Tiến tới (⌘])")
-            Button("Lên một cấp", systemImage: "arrow.up") { model.goUp() }
-                .disabled(model.parent == nil).keyboardShortcut(.upArrow).help("Lên một cấp (⌘↑)")
-            Button("Làm mới", systemImage: "arrow.clockwise") { model.reload() }
-                .keyboardShortcut(key(NSF5FunctionKey), modifiers: []).help("Làm mới (F5)")
+            Button("Back", systemImage: "arrow.left") { model.goBack() }
+                .disabled(model.back.isEmpty).keyboardShortcut("[").help("Back (⌘[)")
+            Button("Forward", systemImage: "arrow.right") { model.goForward() }
+                .disabled(model.forward.isEmpty).keyboardShortcut("]").help("Forward (⌘])")
+            Button("Up One Level", systemImage: "arrow.up") { model.goUp() }
+                .disabled(model.parent == nil).keyboardShortcut(.upArrow).help("Up One Level (⌘↑)")
+            Button("Refresh", systemImage: "arrow.clockwise") { model.reload() }
+                .keyboardShortcut(key(NSF5FunctionKey), modifiers: []).help("Refresh (F5)")
             address.padding(.horizontal, 4)
             HStack(spacing: 4) {
-                TextField("Tìm trong \(model.trail.last!.name)", text: $model.search).textFieldStyle(.plain)
+                TextField("Search \(model.trail.last!.name)", text: $model.search).textFieldStyle(.plain)
                 Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
             }
             .padding(.horizontal, 8).frame(width: 190, height: 28)
@@ -343,7 +350,7 @@ struct ExplorerView: View {
     private var address: some View {
         Group {
             if model.typing {
-                TextField("Địa chỉ", text: $model.address).textFieldStyle(.plain)
+                TextField("Address", text: $model.address).textFieldStyle(.plain)
                     .onSubmit { model.goToAddress() }
                     .onExitCommand { model.typing = false; model.showPlace() }
             } else {
@@ -359,7 +366,7 @@ struct ExplorerView: View {
                     }
                     Color.clear.contentShape(Rectangle()).frame(minWidth: 30)
                         .onTapGesture { model.showPlace(); model.typing = true }
-                        .help("Bấm để gõ đường dẫn")
+                        .help("Click to type a path")
                 }
                 .buttonStyle(BarButton(tight: true))
             }
@@ -372,42 +379,42 @@ struct ExplorerView: View {
     private var commands: some View {
         HStack(spacing: 4) {
             Menu {
-                Button("Thư mục", systemImage: "folder") { model.newFolder() }
+                Button("Folder", systemImage: "folder") { model.newFolder() }
                     .keyboardShortcut("n", modifiers: [.command, .shift])
-                Button("Tài liệu văn bản", systemImage: "doc.text") { model.newTextFile() }
-            } label: { Label("Mới", systemImage: "plus.circle").labelStyle(.titleAndIcon) }
+                Button("Text Document", systemImage: "doc.text") { model.newTextFile() }
+            } label: { Label("New", systemImage: "plus.circle").labelStyle(.titleAndIcon) }
             .menuStyle(.borderlessButton).fixedSize().disabled(model.isComputer)
             Divider().frame(height: 18).padding(.horizontal, 4)
             Group {
-                Button("Cắt", systemImage: "scissors") { model.cut(model.selected) }.help("Cắt")
-                Button("Sao chép", systemImage: "doc.on.doc") { model.copy(model.selected) }.help("Sao chép")
+                Button("Cut", systemImage: "scissors") { model.cut(model.selected) }.help("Cut")
+                Button("Copy", systemImage: "doc.on.doc") { model.copy(model.selected) }.help("Copy")
             }
             .disabled(model.selected.isEmpty)
-            Button("Dán", systemImage: "doc.on.clipboard") { model.paste() }.help("Dán").disabled(model.isComputer)
-            Button("Đổi tên", systemImage: "character.cursor.ibeam") { model.rename(model.selected[0]) }
-                .keyboardShortcut(key(NSF2FunctionKey), modifiers: []).help("Đổi tên (F2)").disabled(model.selected.count != 1)
-            Button("Xoá", systemImage: "trash") { model.trash(model.selected) }
-                .help("Chuyển vào Thùng rác").disabled(model.selected.isEmpty)
+            Button("Paste", systemImage: "doc.on.clipboard") { model.paste() }.help("Paste").disabled(model.isComputer)
+            Button("Rename", systemImage: "character.cursor.ibeam") { model.rename(model.selected[0]) }
+                .keyboardShortcut(key(NSF2FunctionKey), modifiers: []).help("Rename (F2)").disabled(model.selected.count != 1)
+            Button("Delete", systemImage: "trash") { model.trash(model.selected) }
+                .help("Move to Trash").disabled(model.selected.isEmpty)
             Divider().frame(height: 18).padding(.horizontal, 4)
             Menu {
-                sort("Tên", \.name)
-                sort("Ngày sửa", \.modified)
-                sort("Loại", \.type)
-                sort("Kích thước", \.size)
-            } label: { Label("Sắp xếp", systemImage: "arrow.up.arrow.down").labelStyle(.titleAndIcon) }
+                sort(String(localized: "Name"), \.name)
+                sort(String(localized: "Date Modified"), \.modified)
+                sort(String(localized: "Type"), \.type)
+                sort(String(localized: "Size"), \.size)
+            } label: { Label("Sort", systemImage: "arrow.up.arrow.down").labelStyle(.titleAndIcon) }
             .menuStyle(.borderlessButton).fixedSize().disabled(model.isComputer)
             Menu {
-                Picker("Kiểu xem", selection: $model.largeIcons) {
-                    Text("Biểu tượng lớn").tag(true)
-                    Text("Chi tiết").tag(false)
+                Picker("View As", selection: $model.largeIcons) {
+                    Text("Large Icons").tag(true)
+                    Text("Details").tag(false)
                 }
                 .pickerStyle(.inline)
-                Toggle("Hiện file ẩn", isOn: $model.hidden)
-            } label: { Label("Xem", systemImage: "square.grid.2x2").labelStyle(.titleAndIcon) }
+                Toggle("Show Hidden Files", isOn: $model.hidden)
+            } label: { Label("View", systemImage: "square.grid.2x2").labelStyle(.titleAndIcon) }
             .menuStyle(.borderlessButton).fixedSize()
             Spacer()
-            Button("Mở trong Finder", systemImage: "macwindow") { NSWorkspace.shared.open(model.folder) }
-                .help("Mở thư mục này trong Finder").disabled(model.isComputer)
+            Button("Open in Finder", systemImage: "macwindow") { NSWorkspace.shared.open(model.folder) }
+                .help("Open this folder in Finder").disabled(model.isComputer)
         }
         .labelStyle(.iconOnly).buttonStyle(BarButton())
     }
@@ -425,14 +432,14 @@ struct ExplorerView: View {
     private var computer: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 10) {
-                Text("Thiết bị và ổ đĩa").font(.headline)
+                Text("Devices and Drives").font(.headline)
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 230), spacing: 10)], alignment: .leading, spacing: 10) {
                     ForEach(model.drives.drives) { drive in
                         Button { model.go(drive.root) } label: { DriveTile(name: model.name(drive), symbol: symbol(drive), root: drive.root) }
                             .buttonStyle(.plain)
                     }
                 }
-                Text("Thư mục").font(.headline).padding(.top, 10)
+                Text("Folders").font(.headline).padding(.top, 10)
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 160), spacing: 10)], alignment: .leading, spacing: 10) {
                     ForEach(model.quick, id: \.name) { place in
                         Button { model.go(place.url) } label: {
@@ -506,7 +513,7 @@ struct ExplorerView: View {
 
     @ViewBuilder private var empty: some View {
         if !model.loading && model.error.isEmpty && model.shown.isEmpty {
-            Text(model.search.isEmpty ? "Thư mục này trống." : "Không có file nào khớp.").foregroundStyle(.secondary)
+            Text(model.search.isEmpty ? String(localized: "This folder is empty.") : String(localized: "No files match.")).foregroundStyle(.secondary)
         }
     }
 
@@ -515,7 +522,7 @@ struct ExplorerView: View {
             VStack(alignment: .leading, spacing: 2) {
                 ForEach(model.quick, id: \.name) { place($0.name, $0.symbol, $0.url) }
                 Divider().padding(.vertical, 6)
-                place("PC này", "desktopcomputer", ExplorerModel.computer)
+                place(String(localized: "This PC"), "desktopcomputer", ExplorerModel.computer)
                 ForEach(model.drives.drives) { place(model.name($0), symbol($0), $0.root).padding(.leading, 14) }
             }
             .padding(8)
@@ -535,7 +542,7 @@ struct ExplorerView: View {
 
     private var table: some View {
         Table(model.shown, selection: $model.selection, sortOrder: $model.order) {
-            TableColumn("Tên", value: \.name) { file in
+            TableColumn("Name", value: \.name) { file in
                 HStack(spacing: 6) {
                     picture(file, 18)
                     Text(file.name).lineLimit(1).truncationMode(.middle)
@@ -543,15 +550,15 @@ struct ExplorerView: View {
                 .onAppear { model.loadIcon(file) }
             }
             .width(min: 160, ideal: 280)
-            TableColumn("Ngày sửa", value: \.modified) { file in
+            TableColumn("Date Modified", value: \.modified) { file in
                 Text(file.modified, format: .dateTime.day().month().year().hour().minute()).foregroundStyle(.secondary)
             }
             .width(min: 100, ideal: 140)
-            TableColumn("Loại", value: \.type) { file in
+            TableColumn("Type", value: \.type) { file in
                 Text(kind(file)).foregroundStyle(.secondary).lineLimit(1)
             }
             .width(min: 60, ideal: 110)
-            TableColumn("Kích thước", value: \.size) { file in
+            TableColumn("Size", value: \.size) { file in
                 Text(file.isFolder ? "" : ByteCountFormatter.string(fromByteCount: Int64(file.size), countStyle: .file))
                     .foregroundStyle(.secondary).monospacedDigit().frame(maxWidth: .infinity, alignment: .trailing)
             }
@@ -571,42 +578,43 @@ struct ExplorerView: View {
 
     @ViewBuilder private func menu(_ files: [WindowsFile]) -> some View {
         if files.isEmpty {
-            Button("Thư mục mới…") { model.newFolder() }
-            Button("Dán") { model.paste() }
-            Button("Mở trong Finder") { NSWorkspace.shared.open(model.folder) }
+            Button("New Folder…") { model.newFolder() }
+            Button("Paste") { model.paste() }
+            Button("Open in Finder") { NSWorkspace.shared.open(model.folder) }
         } else {
             if files.count == 1 {
-                Button(fileTypes.contains(files[0].type) && !files[0].isFolder ? "Chạy" : "Mở") { model.open(files[0].url) }
+                Button(fileTypes.contains(files[0].type) && !files[0].isFolder ? String(localized: "Run") : String(localized: "Open")) { model.open(files[0].url) }
                 Divider()
             }
-            Button("Cắt") { model.cut(files) }
-            Button("Sao chép") { model.copy(files) }
-            Button("Chép đường dẫn Windows") {
+            Button("Cut") { model.cut(files) }
+            Button("Copy") { model.copy(files) }
+            Button("Copy Windows Path") {
                 ExplorerModel.pasteboard.clearContents()
                 ExplorerModel.pasteboard.setString(files.map { model.drives.windowsPath($0.url) }.joined(separator: "\n"), forType: .string)
             }
-            Button("Hiện trong Finder") { NSWorkspace.shared.activateFileViewerSelecting(files.map(\.url)) }
+            Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting(files.map(\.url)) }
             Divider()
-            if files.count == 1 { Button("Đổi tên…") { model.rename(files[0]) } }
-            Button("Chuyển vào Thùng rác…", role: .destructive) { model.trash(files) }
+            if files.count == 1 { Button("Rename…") { model.rename(files[0]) } }
+            Button("Move to Trash…", role: .destructive) { model.trash(files) }
         }
     }
 
     private func kind(_ file: WindowsFile) -> String {
-        if file.isFolder { return "Thư mục" }
+        if file.isFolder { return String(localized: "Folder") }
         switch file.type {
-        case "exe": return "Ứng dụng"
-        case "msi": return "Bộ cài đặt"
-        case "lnk": return "Lối tắt"
-        case "bat", "cmd": return "File lệnh"
+        case "exe": return String(localized: "Application")
+        case "msi": return String(localized: "Installer")
+        case "lnk": return String(localized: "Shortcut")
+        case "bat", "cmd": return String(localized: "Batch File")
         case "": return "File"
-        default: return "File \(file.type.uppercased())"
+        default: return String(localized: "\(file.type.uppercased()) File")
         }
     }
 
     private var status: some View {
         HStack(spacing: 8) {
-            Text(model.isComputer ? "\(model.drives.drives.count) ổ đĩa" : model.selection.isEmpty ? "\(model.shown.count) mục" : "Đã chọn \(model.selection.count) / \(model.shown.count) mục")
+            Text(model.isComputer ? drives(model.drives.drives.count) : model.selection.isEmpty ? items(model.shown.count)
+                 : String(localized: "\(String(model.selection.count)) of \(items(model.shown.count)) selected"))
                 .foregroundStyle(.secondary)
             Spacer()
             if !model.error.isEmpty {
@@ -655,7 +663,7 @@ private struct DriveTile: View {
                 if total > 0 {
                     ProgressView(value: Double(max(total - free, 0)), total: Double(total)).controlSize(.small)
                         .tint(Double(free) < Double(total) * 0.1 ? .red : .accentColor)
-                    Text("Còn trống \(ByteCountFormatter.string(fromByteCount: free, countStyle: .file)) / \(ByteCountFormatter.string(fromByteCount: total, countStyle: .file))")
+                    Text("\(ByteCountFormatter.string(fromByteCount: free, countStyle: .file)) free of \(ByteCountFormatter.string(fromByteCount: total, countStyle: .file))")
                         .font(.caption).foregroundStyle(.secondary)
                 }
             }

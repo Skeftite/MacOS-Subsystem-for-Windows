@@ -112,13 +112,13 @@ struct WindowsFile: Identifiable {
     /// Why Windows would not accept a name, or nil.
     static func problem(withName name: String) -> String? {
         let reserved = ["con", "prn", "aux", "nul"] + (1...9).flatMap { ["com\($0)", "lpt\($0)"] }
-        if name.isEmpty { return "Tên không được để trống." }
+        if name.isEmpty { return String(localized: "The name cannot be empty.") }
         if name.rangeOfCharacter(from: CharacterSet(charactersIn: "<>:\"/\\|?*").union(.controlCharacters)) != nil {
-            return "Tên không được chứa < > : \" / \\ | ? *"
+            return String(localized: "A name cannot contain < > : \" / \\ | ? *")
         }
-        if name.hasSuffix(".") || name.hasSuffix(" ") { return "Tên không được kết thúc bằng dấu chấm hoặc dấu cách." }
+        if name.hasSuffix(".") || name.hasSuffix(" ") { return String(localized: "A name cannot end with a period or a space.") }
         if reserved.contains(name.split(separator: ".").first.map { $0.lowercased() } ?? "") {
-            return "Windows không cho dùng tên này."
+            return String(localized: "Windows does not allow this name.")
         }
         return nil
     }

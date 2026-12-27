@@ -12,11 +12,11 @@ struct Running: Identifiable {
     var names: [String] = []
 
     var status: String {
-        if commandEnded { return "Đang chạy tiếp: \(names.joined(separator: ", "))" }
-        if hasShownWindow { return "Đang chạy" }
-        if firstRun && names.isEmpty { return "Đang chuẩn bị Windows lần đầu, có thể mất vài phút…" }
-        return Date().timeIntervalSince(start) < 20 ? "Đang khởi động…"
-            : "Đang chạy, chưa thấy cửa sổ trên màn hình này. Hãy chờ thêm, không cần mở lại."
+        if commandEnded { return String(localized: "Still running: \(names.joined(separator: ", "))") }
+        if hasShownWindow { return String(localized: "Running") }
+        if firstRun && names.isEmpty { return String(localized: "Setting up Windows for the first time, which can take a few minutes…") }
+        return Date().timeIntervalSince(start) < 20 ? String(localized: "Starting…")
+            : String(localized: "Running, but with no window on this screen yet. Wait a little longer; there is no need to open it again.")
     }
 }
 

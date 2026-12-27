@@ -333,9 +333,9 @@ final class TerminalView: NSView, NSTextInputClient {
 
     override func menu(for event: NSEvent) -> NSMenu? {
         let menu = NSMenu()
-        menu.addItem(withTitle: "Sao chép", action: #selector(copy(_:)), keyEquivalent: "")
-        menu.addItem(withTitle: "Dán", action: #selector(paste(_:)), keyEquivalent: "")
-        menu.addItem(withTitle: "Chọn tất cả", action: #selector(selectAll(_:)), keyEquivalent: "")
+        menu.addItem(withTitle: String(localized: "Copy"), action: #selector(copy(_:)), keyEquivalent: "")
+        menu.addItem(withTitle: String(localized: "Paste"), action: #selector(paste(_:)), keyEquivalent: "")
+        menu.addItem(withTitle: String(localized: "Select All"), action: #selector(selectAll(_:)), keyEquivalent: "")
         return menu
     }
 
@@ -536,7 +536,7 @@ final class TerminalController: NSWindowController, NSWindowDelegate {
     private func finish(_ code: Int32) {
         ended = true
         if code == 0 { window?.close(); return }
-        view.feed("\r\n\u{1B}[m[Đã kết thúc với mã \(code). Nhấn Enter để đóng.]".utf8)
+        view.feed(("\r\n\u{1B}[m[" + String(localized: "Ended with code \(code). Press Return to close.") + "]").utf8)
     }
 
     func zoom(by step: CGFloat?) {
