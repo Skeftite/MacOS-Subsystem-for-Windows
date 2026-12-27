@@ -33,6 +33,8 @@ final class Model: ObservableObject {
     @Published var hasEngine = false
     @Published var busy = false
     @Published var dropping = false
+    @Published var running: [Running] = []
+    private var watching = false
 
     private var script: String {
         Bundle.main.resourceURL!.appendingPathComponent("msw").path
@@ -116,15 +118,62 @@ final class Model: ObservableObject {
             message = "Chưa có engine. Bấm “Cài engine” trước."
             return
         }
+        // A second click while nothing shows yet would start it twice.
+        if let run = running.first(where: { $0.program.url == url && !$0.hasShownWindow && !$0.commandEnded }) {
+            message = "\(run.program.url.lastPathComponent) đang khởi động rồi, hãy chờ cửa sổ của nó."
+            return
+        }
         // Shortcuts are listed under installed apps already.
         if url.pathExtension.lowercased() != "lnk" {
             var list = UserDefaults.standard.stringArray(forKey: "recent") ?? []
             list.removeAll { $0 == url.path }
             UserDefaults.standard.set(Array(([url.path] + list).prefix(8)), forKey: "recent")
         }
-        message = "Đang chạy \(url.lastPathComponent)… (lần đầu có thể mất vài phút)"
-        msw(["--bottle", bottle, url.path], folder: url.deletingLastPathComponent()) { error in
-            self.message = error ?? "\(url.lastPathComponent) đã đóng."
+        message = ""
+        let ready = FileManager.default.fileExists(atPath: bottleFolder.appendingPathComponent("system.reg").path)
+        let run = Running(program: Program(url: url), firstRun: !ready)
+        running.append(run)
+        if !watching { watch() }
+        msw(["--bottle", bottle, url.path], folder: url.deletingLastPathComponent(), run: run.id) { error in
+            if let error {
+                self.running.removeAll { $0.id == run.id }
+                self.message = "\(url.lastPathComponent): \(error)"
+            } else if let index = self.running.firstIndex(where: { $0.id == run.id }) {
+                self.running[index].names = Array(Set(WindowsPrograms.started(by: run.id).values)).sorted()
+                self.running[index].commandEnded = true
+                self.removeEnded()
+            }
+        }
+    }
+
+    private func removeEnded() {
+        for run in running where run.commandEnded && run.names.isEmpty {
+            message = "\(run.program.url.lastPathComponent) đã đóng."
+            running.removeAll { $0.id == run.id }
+        }
+    }
+
+    /// Keeps `running` up to date until it is empty.
+    private func watch() {
+        watching = true
+        let ids = running.map(\.id)
+        DispatchQueue.global(qos: .utility).async {
+            let found = ids.map { id -> (UUID, [String], Bool) in
+                let programs = WindowsPrograms.started(by: id)
+                return (id, Array(Set(programs.values)).sorted(), WindowsPrograms.haveWindow(Set(programs.keys)))
+            }
+            DispatchQueue.main.async {
+                for (id, names, window) in found {
+                    guard let index = self.running.firstIndex(where: { $0.id == id }) else { continue }
+                    if self.running[index].names != names { self.running[index].names = names }
+                    if window && !self.running[index].hasShownWindow { self.running[index].hasShownWindow = true }
+                }
+                let before = self.running.count
+                self.removeEnded()
+                if self.running.count != before { self.refresh() }  // it may have installed something
+                guard !self.running.isEmpty else { self.watching = false; return }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1) { self.watch() }
+            }
         }
     }
 
@@ -250,7 +299,7 @@ final class Model: ObservableObject {
     }
 
     private func msw(_ arguments: [String], folder: URL = home, input: String? = nil,
-                     done: @escaping (String?) -> Void) {
+                     run: UUID? = nil, done: @escaping (String?) -> Void) {
         try? FileManager.default.createDirectory(at: mswHome, withIntermediateDirectories: true)
         // A file, not a pipe: background Wine processes would keep a pipe open.
         let log = FileManager.default.temporaryDirectory
@@ -262,6 +311,7 @@ final class Model: ObservableObject {
         process.currentDirectoryURL = folder
         var environment = ProcessInfo.processInfo.environment
         environment["PYTHONDONTWRITEBYTECODE"] = "1"  // keep the signed bundle unchanged
+        if let run { environment[WindowsPrograms.mark] = run.uuidString }
         process.environment = environment
         let output = try? FileHandle(forWritingTo: log)
         process.standardOutput = output
@@ -304,6 +354,8 @@ struct ContentView: View {
             .background(RoundedRectangle(cornerRadius: 12)
                 .strokeBorder(model.dropping ? Color.accentColor : .secondary.opacity(0.4),
                               style: StrokeStyle(lineWidth: 2, dash: [7])))
+
+            if !model.running.isEmpty { RunningList() }
 
             HStack {
                 Picker("Bottle", selection: $model.bottle) {

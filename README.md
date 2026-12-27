@@ -39,6 +39,10 @@ icons; click one to run it, or right-click it to uninstall it. In a terminal,
 use `msw --uninstall "Blender 3.6"`, or `msw --uninstall` for the full list.
 **Mở ổ C:** shows the chosen bottle's `drive_c` in Finder.
 
+While a file runs, the window shows its name, how long it has run and whether it
+is still starting. Many installers only start another program and end; that one
+is shown too, until it ends.
+
 ```
 ./app/build.sh && cp -R app/build/MSW.app ~/Applications/
 ```
