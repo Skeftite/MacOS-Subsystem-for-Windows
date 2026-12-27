@@ -6,8 +6,8 @@ import sys
 import tarfile
 from pathlib import Path
 
-from . import (__version__, config, curl, install, shell, uninstall, vm,
-               wine)
+from . import (__version__, config, curl, install, powershell, shell,
+               uninstall, vm, wine)
 from .config import MswError
 
 USAGE = """\
@@ -16,7 +16,7 @@ MSW - macOS Subsystem for Windows
 Run Windows files on your Mac (with Wine):
   msw --setup                download the Windows engine (once)
   msw --fonts WINDOWS.iso    install the Segoe fonts from your Windows ISO
-  msw app.exe [args...]      run a program; also .msi, .bat, .cmd, .lnk
+  msw app.exe [args...]      run a program; also .msi, .bat, .cmd, .ps1, .lnk
   msw                        open a Windows command prompt here
   msw <command> [args...]    run a cmd command, such as: msw dir
   msw -e <program> [args...] run a Windows program without cmd
@@ -25,6 +25,7 @@ Run Windows files on your Mac (with Wine):
   msw --path FILE            print the Windows path of a Mac file
   msw --drivers              install DXVK and the Visual C++ runtimes
   msw --curl                 install curl for Windows
+  msw --powershell           install PowerShell 7; then: msw powershell
   msw --uninstall [NAME]     remove an installed program, or choose from a list
   msw --unregister           delete MSW's Windows C: drive
   msw --version | --help
@@ -211,6 +212,8 @@ def dispatch_wine(args):
         wine.setup_drivers()
     elif name == "--curl":
         curl.setup()
+    elif name == "--powershell":
+        powershell.setup()
     elif name == "--uninstall":
         if len(rest) > 1:
             raise MswError("usage: msw --uninstall [NAME]")

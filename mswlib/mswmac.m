@@ -4,6 +4,8 @@
 // 1. The Dock, the menu bar and Cmd+Tab show the program's name, not "wine".
 // 2. Closing the last window quits the program. Some, such as Gemini, only hide
 //    it and wait for a shortcut, which leaves an app with nothing to show.
+//    A program that only runs in the background has no icon in the Dock.
+// 3. The icons that programs put in the menu bar can be clicked.
 #import <AppKit/AppKit.h>
 #import <objc/runtime.h>
 #include <crt_externs.h>
@@ -67,6 +69,21 @@ static BOOL hasWindows(void) {
                                      window.frame.size.width > 1 && window.frame.size.height > 1)))
             return YES;
     return NO;
+}
+
+// Wine never takes a program out of the Dock. RiotClientServices.exe shows a
+// window only while it starts Riot Client.exe, and then there were two icons.
+// Wine puts the program back when it shows a window again.
+static void leaveDockWithoutWindows(void) {
+    static NSUInteger latest;
+    NSUInteger this = ++latest;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 1500 * NSEC_PER_MSEC),
+                   dispatch_get_main_queue(), ^{
+        if (this != latest || hasWindows() ||
+            NSApp.activationPolicy != NSApplicationActivationPolicyRegular) return;
+        [NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory];
+        [NSApp deactivate];
+    });
 }
 
 // The user asked to close a window. A program that asks a question first, or
@@ -138,6 +155,76 @@ static void quitHelpers(void) {
     posix_spawn(&(pid_t){0}, arguments[0], NULL, NULL, arguments, environment);
 }
 
+// macOS lets a program come to the front only if the active app gives way, as
+// Wine's programs do for each other. A menu bar icon belongs to Wine's
+// explorer.exe, not to its program, so explorer.exe becomes active first. It
+// gives the place back if the program does not take it.
+static void comeForward(void) {
+    NSRunningApplication *before = NSWorkspace.sharedWorkspace.frontmostApplication;
+    if (NSApp.active || !before) return;
+    if (NSApp.activationPolicy == NSApplicationActivationPolicyProhibited)
+        [NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory];
+    [NSApp activateIgnoringOtherApps:YES];
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 1500 * NSEC_PER_MSEC),
+                   dispatch_get_main_queue(), ^{
+        if (!NSApp.active) return;
+        if (@available(macOS 14, *)) [NSApp yieldActivationToApplication:before];
+        [before activateWithOptions:0];
+    });
+}
+
+static NSEvent *mouseEvent(NSEvent *event, NSEventType type, int button) {
+    CGEventRef copy = event.CGEvent ? CGEventCreateCopy(event.CGEvent) : NULL;
+    if (!copy) return event;
+    CGEventSetType(copy, (CGEventType)type);
+    CGEventSetIntegerValueField(copy, kCGMouseEventButtonNumber, button);
+    NSEvent *changed = [NSEvent eventWithCGEvent:copy];
+    CFRelease(copy);
+    return changed ?: event;
+}
+
+// The windows on the screen of the other Windows programs.
+static NSArray *programWindows(void) {
+    char mine[PROC_PIDPATHINFO_MAXSIZE], other[PROC_PIDPATHINFO_MAXSIZE];
+    if (proc_pidpath(getpid(), mine, sizeof mine) <= 0) return nil;
+    NSMutableArray *windows = [NSMutableArray array];
+    NSArray *all = CFBridgingRelease(CGWindowListCopyWindowInfo(
+        kCGWindowListOptionOnScreenOnly, kCGNullWindowID));
+    for (NSDictionary *window in all) {
+        pid_t pid = [window[(id)kCGWindowOwnerPID] intValue];
+        if (pid != getpid() && proc_pidpath(pid, other, sizeof other) > 0 && !strcmp(mine, other))
+            [windows addObject:window[(id)kCGWindowNumber]];
+    }
+    return windows;
+}
+
+// A click on a menu bar icon; send passes a mouse event on to its program.
+static void iconClicked(NSEvent *event, void (^send)(NSEvent *)) {
+    static NSUInteger latest;
+    static NSArray *windows;
+    NSEventType type = event.type;
+    if (type == NSEventTypeLeftMouseDown || type == NSEventTypeRightMouseDown) {
+        latest++;
+        windows = programWindows();
+        comeForward();
+    }
+    // macOS 27 leaves out which button it was, and Wine then takes a right
+    // click, which opens the icon's menu, for a left one.
+    int button = type == NSEventTypeRightMouseDown || type == NSEventTypeRightMouseUp ? 1
+        : type == NSEventTypeOtherMouseDown || type == NSEventTypeOtherMouseUp ? 2 : 0;
+    send(event.buttonNumber < button ? mouseEvent(event, type, button) : event);
+    if (type != NSEventTypeLeftMouseUp) return;
+    // Mac users expect a menu. Open it if the program, such as Gemini, does
+    // nothing for a left click.
+    NSUInteger this = latest;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 600 * NSEC_PER_MSEC),
+                   dispatch_get_main_queue(), ^{
+        if (this != latest || !NSApp.active || ![windows isEqual:programWindows()]) return;
+        send(mouseEvent(event, NSEventTypeRightMouseDown, 1));
+        send(mouseEvent(event, NSEventTypeRightMouseUp, 1));
+    });
+}
+
 static void replace(NSString *class, SEL selector, id (^make)(IMP original)) {
     Method method = class_getInstanceMethod(NSClassFromString(class), selector);
     if (method)
@@ -158,8 +245,16 @@ __attribute__((constructor)) static void start(void) {
                         [(NSMutableDictionary *)NSBundle.mainBundle.infoDictionary
                             setValue:name forKey:@"CFBundleName"];
                     setName(name);
+                    leaveDockWithoutWindows();  // it may only want the focus
                 }
                 ((void (*)(id, SEL, BOOL))original)(self, show, activate);
+            };
+        });
+        SEL out = @selector(doOrderOut);
+        replace(@"WineWindow", out, ^id(IMP original) {
+            return ^(id self) {
+                ((void (*)(id, SEL))original)(self, out);
+                leaveDockWithoutWindows();
             };
         });
         SEL should = @selector(applicationShouldTerminate:);
@@ -175,6 +270,14 @@ __attribute__((constructor)) static void start(void) {
             return ^BOOL(id self, id sender) {
                 closing();
                 return ((BOOL (*)(id, SEL, id))original)(self, close, sender);
+            };
+        });
+        SEL click = @selector(postMouseButtonEvent:);
+        replace(@"WineStatusItem", click, ^id(IMP original) {
+            return ^(id self, NSEvent *event) {
+                iconClicked(event, ^(NSEvent *sent) {
+                    ((void (*)(id, SEL, NSEvent *))original)(self, click, sent);
+                });
             };
         });
         // A close button that the program draws itself is in the top right corner.

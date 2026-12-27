@@ -3,7 +3,7 @@
 Run Windows files on your Mac, the way `wsl` runs Linux on Windows.
 
 ```
-msw app.exe              # run a program (also .msi, .bat, .cmd, .lnk)
+msw app.exe              # run a program (also .msi, .bat, .cmd, .ps1, .lnk)
 msw setup.exe            # run an installer
 msw                      # Windows command prompt, in the folder you are in
 msw dir                  # run one cmd command
@@ -51,10 +51,32 @@ The app carries its own copy of `msw`, so rebuild it after changing the code.
 bottle. ⌘T adds a tab, ⌘C and ⌘V copy and paste, ⌘+ and ⌘- change the text
 size, and dropping a file types its Windows path.
 
-- It runs `cmd`. Wine's `powershell` is an empty stand-in that does nothing.
+- It runs `cmd`. For PowerShell, install it as below and type `powershell`.
 - Wine's console keeps the size it started with. After resizing the window,
   open a new tab to use the new size.
 - Wine's console shows emoji as `��`.
+
+### PowerShell
+
+Wine's own `powershell` is an empty stand-in. This installs Microsoft's
+[PowerShell 7](https://github.com/PowerShell/PowerShell) (110 MB) in a bottle:
+
+```
+msw --powershell
+msw powershell                         # open it, in the folder you are in
+msw script.ps1 one two                 # run a script
+msw powershell -Command "1..3"         # run one command
+```
+
+Windows programs that start `powershell` or `pwsh` get it too.
+
+- It is PowerShell 7, not Windows PowerShell 5.1. A command needs `-Command`:
+  `powershell Get-Date` looks for a script called `Get-Date`.
+- What Wine lacks is missing here too, such as `Get-CimInstance` and
+  `Resolve-DnsName`.
+- With no terminal at all, as in a scheduled job, it cannot read piped input,
+  and a `.bat` file that starts it gets nothing from it.
+- MSW turns off its reports to Microsoft and its update notices.
 
 ### Closing programs
 
@@ -62,6 +84,15 @@ The Dock and the menu bar show a program's own name, such as Gemini. Closing its
 last window quits it, together with the helpers in its folder. This includes
 programs that would keep running in the background on Windows, such as chat apps
 that close to the tray.
+
+A program without a window has no icon in the Dock, so one that starts another,
+such as Riot Client, shows one icon and not two.
+
+### Menu bar icons
+
+Programs that have an icon in the Windows tray show it in the menu bar. A click
+does what the program does for it on Windows, and a right click opens its menu.
+If a program does nothing for a click, that opens the menu too.
 
 ### Keyboard
 
@@ -115,6 +146,7 @@ C: drive in `~/.msw/prefix`.
 | `msw --fonts ISO` | install the Segoe fonts from a Windows ISO |
 | `msw --drivers` | install DXVK and Microsoft's Visual C++ runtimes |
 | `msw --curl` | install curl, which Wine lacks, from [curl.se](https://curl.se/windows/) |
+| `msw --powershell` | install Microsoft's PowerShell 7 |
 | `msw --bottles` | list bottles (separate Windows C: drives) |
 | `msw --add-bottle NAME [FOLDER]` | create a bottle, or copy a Wine or CrossOver one |
 | `msw --bottle NAME ...` | use that bottle for any of these commands |

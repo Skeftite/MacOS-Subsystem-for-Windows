@@ -136,6 +136,10 @@ def environment():
     env.setdefault("MVK_CONFIG_RESUME_LOST_DEVICE", "1")
     env.setdefault("MVK_CONFIG_FULL_IMAGE_VIEW_SWIZZLE", "1")
     env.setdefault("MVK_CONFIG_FAST_MATH_ENABLED", "0")
+    # PowerShell reports its use to Microsoft unless told not to, and offers
+    # updates that MSW installs itself.
+    env.setdefault("POWERSHELL_TELEMETRY_OPTOUT", "1")
+    env.setdefault("POWERSHELL_UPDATECHECK", "Off")
     return env
 
 
@@ -476,6 +480,109 @@ FREEZE_PATCHES = {
 }
 
 
+# Wine's console takes escape sequences for text, so it loses track of the cursor
+# and PowerShell draws what you type over its prompt. This makes it follow them.
+# Made from patches/conhost.c by patches/build_conhost.py.
+CONSOLE_PATCHES = {
+    "conhost.exe": [
+        (392,
+         "c4220100",
+         "2f2c0100"),
+        (16551,
+         "e894680000",
+         "e854f20000"),
+        (22802,
+         "e829500000",
+         "e8e9d90000"),
+        (78592,
+         "cc" * 2351,
+         "4c8d0df9ccfeff4157415641554154565755534881eca80000004c89"
+         "c34889d64889cf8b410cf7d0a8050f85aa0800008b471c8944244c83"
+         "671c00498da910980100498d81608700004889842498000000498d81"
+         "a08300004889842490000000498d815084000048898424800000004d"
+         "8da940a9000049bc01000000010000004531f64c894c24304c896c24"
+         "6048896c24404939de0f836d080000418b890098010085c97439420f"
+         "b7147683f902770d8d42816683f8a00f861f0600006683fa7f776e41"
+         "8b8104980100483de70300000f87a100000088540500e9a30000004a"
+         "8d14764d89f74c39fb740d6642833c7e1b740849ffc7ebee4989df4d"
+         "89f84d29f0760b4889f941ffd54c8b4c24304939df0f84f107000049"
+         "ffc74d89a10098010041c681109801001b4d89fee961ffffff6681fa"
+         "ff077753418b8104980100483de8030000736b4189d041c1e8064180"
+         "c8c044884405003de703000074104189d04180e03f4180c880448844"
+         "2801448d4002e9bc0000003de80300000f85bb000000448d4001e9a8"
+         "0000004189d04181e000f80000418b8104980100664181f800d8751d"
+         "3de7030000777cc64405003feb7c41b8e90300003de80300007474eb"
+         "7c3de80300000f83dc0000004189d041c1e80c4180c8e04588840110"
+         "9801004c8d50014589910498010041b8e90300003de7030000743c41"
+         "89d041c1e8064180e03f4180c88046884415003de503000077104189"
+         "d04180e03f4180c880448844280283c003eb093de8030000750fffc0"
+         "4189c0458981049801004489c049ffc683f9040f848e00000083f902"
+         "743083f9017537448d42b04183f80f777041ba01e10000450fa3c273"
+         "4983f802756941c7810098010003000000e914feffff6683fa400f82"
+         "0afeffffeb4d83fa07744883fa1b0f85fafdffff41c7810098010004"
+         "000000e9eafdffff41b8e90300007483eb8b4183f80b751583f80275"
+         "1a41c7810098010002000000e9c5fdffff6683fa2f0f86bbfdffff3d"
+         "e80300000f87fa0300004c8b174983ba2001000000740d49397a100f"
+         "94c28954242ceb08c744242c000000008d50ff448a64150048836424"
+         "7800448b5f10448b4714448bbf8400000083f9014c894424684c895c"
+         "243844897c2474746a83f9020f85ad000000418a891298010080e1fe"
+         "80f93e0f85c201000083f8060f85910000004180b913980100320f85"
+         "830000004180b914980100357579410fb6c483f86c0f844e05000083"
+         "f86849bc01000000010000000f854a030000c744244c01000000e93d"
+         "03000083f80275474531db4180fc38b900000000ba750000000f44ca"
+         "8b5720448b7f244180fc370f8520030000488b442438ffc839c20f42"
+         "c24189c54589a9089801004589b90c980100e9e20200008b5720458d"
+         "6bff4439ea440f42ea448b7f244531dbbd010000004531e4807c242c"
+         "00744a4c89d14589f84489ac248c0000004c89bc24a00000004589e7"
+         "4189ec4c89d54589ddff9424900000004589eb4989ea4489e54589fc"
+         "4c8bbc24a0000000448bac248c0000004c8b4c2430440faf7c243845"
+         "01fd4180fc580f84b6010000410fb6c483f84b488b6c24400f842501"
+         "000083f84a0f85260200004183fb020f871c020000488b4424384489"
+         "d9448b5c2474440fafd885c9450f44dd41ffc54c8b442468440fafc0"
+         "83f901450f44c583642450008b4f104489d831d2f7f1894424548d41"
+         "ff89442458418d40ff31d2f7f18944245c4539c30f83c30100004489"
+         "d84489c14839c80f838d010000488b573866c704822000440fb74728"
+         "66448944820248ffc0ebdd4d89d531c941b81298010041bf0f270000"
+         "4d8d90f067feff4939d27350438a2c014080fd3b7504ffc1eb3d4080"
+         "c5d04080fd0a410f92c283f902410f92c34520d34180fb01751c4189"
+         "ca466b5c94780a440fb6cd4501d94539f9450f43cf46894c94784c8b"
+         "4c243049ffc0eba44180fc6d488b6c24404d89ea0f841b0100008b57"
+         "20448b7f24448b5c2478e9490100004183fb020f87000100004585db"
+         "4489f9410f44cd41ffc54489d84c8b5c24384501fb83f801450f44dd"
+         "8364245000448b471089c831d241f7f089442454418d40ff89442458"
+         "418d43ff31d241f7f08944245c4439d90f83af00000089c84489d948"
+         "39c8737e488b573866c704822000440fb7472866448944820248ffc0"
+         "ebe14401ed44037c24384439fd440f42fd83642450008b4f104489e8"
+         "31d2f7f1894424548d41ff89442458418d47ff31d2f7f18944245c45"
+         "39fd488b6c2440734c4489e84489f94839c8731a488b573866c70482"
+         "2000440fb7472866448944820248ffc0ebe1488b074883b820010000"
+         "00751a4889f9488d5424504d89d7ff9424800000004d89fa4c8b4c24"
+         "30807c242c007419458b81049801004c89d14889eaff942498000000"
+         "4c8b4c24304c8b6c246049bc01000000010000004183a10098010000"
+         "e9a9f9ffff4189cc488b4c2438448d41ff4439c24589c5440f42ea41"
+         "83fb014489dd83d5004180fc750f842d010000410fb6cc83f9420f84"
+         "f100000083f9430f845a01000083f9440f843701000083f9450f84bf"
+         "00000083f9460f843301000083f9470f84d800000083f948742d83f9"
+         "64744483f966742383f9730f84d100000083f9410f859afcffff4129"
+         "efb800000000440f42f8e911010000448b6c247c4183fd014183d500"
+         "488b4c24384139cd440f43e941ffcd036c2474488b4c246839cd0f43"
+         "e9ffcd807c242c0049bc010000000100000074284189c04c89d1488b"
+         "5424404d89d7ff9424980000004c8b4c24304589af301100004189af"
+         "3411000044896f20896f244c8b6c2460488b6c2440e9e2feffff4401"
+         "fd4c8b7c246841ffcf4439fd440f42fd4531edeb124401fd4c8b7c24"
+         "6841ffcf4439fd440f42fdeb6b488b44243839c50f42c5ffc84189c5"
+         "eb5a488b6c2440e998fbffff418b8108980100418b890c9801004439"
+         "c0440f42c04c8b7c246841ffcf4439f9440f42f94589c5eb274129ed"
+         "b800000000440f42e8eb194531ed4129ef450f42fdeb0d4401ed4439"
+         "c5410f43e84189ed44896f2044897f24807c242c00488b6c244049bc"
+         "010000000100000074154c89d14489ea4589f8ff9424900000004c8b"
+         "4c24304c8b6c2460e90ffeffffc744244c00000000e9f8fdffff4183"
+         "a100980100004981c140a900004889f94889f24989d84881c4a80000"
+         "005b5d5f5e415c415d415e415f49ffe18b44244c89471c4889f94889"
+         "f24531c041ffd54881c4a80000005b5d5f5e415c415d415e415fc3"),
+    ],
+}
+
 # Load mswmac.so (mswmac.m) with Wine's Mac driver: one more load command, in
 # the unused space after the others. It is a weak one: Wine works without it.
 MAC_APP_PATCHES = [
@@ -522,9 +629,11 @@ def patch_engine():
             path = libs / arch / name
             if path.exists():
                 patch_dll(path, patches)
-    for table in (CLIPBOARD_PATCHES, FREEZE_PATCHES):
+    for folder, table in (("x86_64-unix", CLIPBOARD_PATCHES),
+                          ("x86_64-unix", FREEZE_PATCHES),
+                          ("x86_64-windows", CONSOLE_PATCHES)):
         for name, patches in table.items():
-            path = libs / "x86_64-unix" / name
+            path = libs / folder / name
             if path.exists():
                 patch_dll(path, patches)
     patch_mac_app(libs / "x86_64-unix")
@@ -783,10 +892,12 @@ def windows_command(args, exact=False):
             return ["msiexec", "/i", full] + args[1:]
         if kind in (".bat", ".cmd"):
             return ["cmd", "/c", full] + args[1:]
+        if kind == ".ps1":
+            return ["powershell", "-File", windows_path(full)] + args[1:]
         if kind == ".lnk":
             return ["start", "/wait", "/unix", full] + args[1:]
     elif "/" in first and \
-            first.lower().endswith((".exe", ".msi", ".bat", ".cmd", ".lnk")):
+            first.lower().endswith((".exe", ".msi", ".bat", ".cmd", ".ps1", ".lnk")):
         raise MswError("no such file: %s" % first)
     # Not a file: a program inside Windows, or a cmd command such as "dir".
     return list(args) if exact else ["cmd", "/c"] + args
@@ -795,7 +906,47 @@ def windows_command(args, exact=False):
 def run(args, exact=False):
     command = windows_command(args, exact)
     ensure_prefix()
+    if starts_powershell(command) and not powershell_installed():
+        raise MswError("PowerShell is not installed in this bottle. "
+                       "Run: msw --powershell")
+    if re.search(r"\b(powershell|pwsh)\b", " ".join(command), re.I):
+        return run_with_console([tool("wine")] + command)
     return subprocess.call([tool("wine")] + command, env=environment())
+
+
+def starts_powershell(command):
+    """Whether a command starts PowerShell, itself or through cmd /c."""
+    if command[:2] == ["cmd", "/c"]:
+        command = command[2:]
+    first = re.match(r'\s*(?:"([^"]*)"|([^\s|&<>]*))', "".join(command[:1]))
+    path = first.group(1) or first.group(2) or ""
+    name = path.replace("/", "\\").rsplit("\\", 1)[-1].lower()
+    return name in ("powershell", "powershell.exe", "pwsh", "pwsh.exe")
+
+
+def powershell_installed():
+    return (prefix() / "drive_c" / "Program Files" / "PowerShell" / "7" /
+            "pwsh.dll").exists()
+
+
+def run_with_console(command):
+    """Run a program that needs a console even when all its output is piped.
+
+    Without one, PowerShell does nothing and reports success. Wine makes a
+    console only if it is given a terminal, so a script or another program that
+    has none gets an unused one as standard input.
+    """
+    if any(os.isatty(fd) for fd in (0, 1, 2)):
+        return subprocess.call(command, env=environment())
+    if command[-1] == "-":
+        raise MswError("PowerShell can only read commands from standard input "
+                       "in a terminal; use -Command or a .ps1 file")
+    keyboard, terminal = os.openpty()
+    try:
+        return subprocess.call(command, env=environment(), stdin=terminal)
+    finally:
+        os.close(terminal)
+        os.close(keyboard)
 
 
 def stop():

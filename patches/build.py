@@ -15,15 +15,16 @@ STRINGS = "".join(["chrome_100_percent.pak", "--type=", " --in-process-gpu",
                    " -- ", "ELECTRON_RUN_AS_NODE="]).encode()
 
 
-def compiled(target):
+def compiled(target, source="kernelbase.c"):
     with tempfile.TemporaryDirectory() as d:
         out = Path(d) / "k.o"
         subprocess.run([
             os.environ.get("CLANG", "clang"), "--target=" + target, "-Oz",
             "-ffreestanding", "-fshort-wchar", "-fno-builtin", "-mno-sse",
-            "-fno-stack-protector", "-mno-stack-arg-probe",
+            "-fno-stack-protector", "-fno-jump-tables",
+            "-mno-stack-arg-probe",
             "-fno-asynchronous-unwind-tables", "-fomit-frame-pointer", "-c",
-            str(Path(__file__).with_name("kernelbase.c")), "-o", str(out)],
+            str(Path(__file__).with_name(source)), "-o", str(out)],
             check=True)
         obj = out.read_bytes()
     for i in range(struct.unpack_from("<H", obj, 2)[0]):
@@ -124,4 +125,5 @@ def main():
     print("}")
 
 
-main()
+if __name__ == "__main__":
+    main()

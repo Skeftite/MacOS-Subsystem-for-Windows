@@ -99,7 +99,7 @@ class EngineTests(unittest.TestCase):
             self.assertEqual(path.read_bytes(), b"\0\xaa\xbb\0\xdd")
         for table in (wine.RPCRT4_PATCHES, wine.WINHTTP_PATCHES,
                       wine.KERNELBASE_PATCHES, wine.CLIPBOARD_PATCHES,
-                      wine.FREEZE_PATCHES):
+                      wine.FREEZE_PATCHES, wine.CONSOLE_PATCHES):
             for patches in table.values():
                 for _, old, new in patches:
                     self.assertEqual(len(old), len(new))
