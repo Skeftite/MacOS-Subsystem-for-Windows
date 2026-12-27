@@ -28,22 +28,25 @@ func shadowed(_ draw: () -> Void) {
 }
 
 // Everything is drawn on a 512 x 512 canvas.
-/// A program: a window with a blue title bar.
+/// A program: a grey window with a blue picture between lines of text.
 func program() {
-    let frame = NSRect(x: 36, y: 76, width: 440, height: 360)
-    shadowed { rgb(0xFFFFFF).setFill(); rounded(frame, 22).fill() }
-    NSGraphicsContext.saveGraphicsState()
-    rounded(frame, 22).addClip()
-    NSGradient(starting: rgb(0xFFFFFF), ending: rgb(0xE6ECF2))!.draw(in: frame, angle: -90)
-    NSGradient(starting: rgb(0x2B9BF0), ending: rgb(0x0A6CCB))!
-        .draw(in: NSRect(x: 36, y: 346, width: 440, height: 90), angle: -90)
-    NSGraphicsContext.restoreGraphicsState()
-    rgb(0xFFFFFF).setFill()
-    for x in [336, 380, 424] as [CGFloat] { rounded(NSRect(x: x, y: 379, width: 24, height: 24), 5).fill() }
-    rgb(0x7D8FA3).setStroke()
-    let edge = rounded(frame.insetBy(dx: 3, dy: 3), 19)
-    edge.lineWidth = 6
-    edge.stroke()
+    /// From the top left, on a grid of 447 x 447.
+    func box(_ x: CGFloat, _ y: CGFloat, _ width: CGFloat, _ height: CGFloat) -> NSRect {
+        let scale: CGFloat = 496 / 447
+        return NSRect(x: 8 + x * scale, y: 504 - (y + height) * scale, width: width * scale, height: height * scale)
+    }
+    rgb(0x797775).setFill(); rounded(box(0, 55, 447, 336), 14).fill()
+    rgb(0xFAFAFA).setFill(); rounded(box(5, 73, 437, 313), 11).fill()
+    rgb(0xC8C6C4).setFill()
+    for x in [394, 408, 422] as [CGFloat] { box(x, 61, 8, 8).fill() }
+    rgb(0x919191).setFill()
+    for line in 0..<8 {
+        let y = 108.5 + CGFloat(line) * 28
+        box(30, y, 77, 3.5).fill()
+        if line < 5 { box(339, y, 77, 3.5).fill() }
+    }
+    NSGradient(starting: rgb(0x1490DF), ending: rgb(0x0669BC))!
+        .draw(in: rounded(box(133, 108, 182, 243), 6), angle: -90)
 }
 
 /// An installer: a box with a disc in front.
