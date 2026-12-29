@@ -2,9 +2,9 @@
 
 Run Windows files on your Mac, the way `wsl` runs Linux on Windows.
 
-![Blender 3.6 for Windows running in a window on a Mac](docs/images/blender.png)
+![Notepad++ and 7-Zip File Manager, two Windows programs, in windows on a Mac](docs/images/windows-apps.png)
 
-*Blender 3.6 for Windows, running on a Mac with MSW.*
+*Notepad++ and 7-Zip File Manager, made only for Windows, running on a Mac with MSW.*
 
 ```
 msw app.exe              # run a program (also .msi, .bat, .cmd, .ps1, .lnk)
