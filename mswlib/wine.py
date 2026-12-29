@@ -43,11 +43,6 @@ DXVK_BYTES = 2785833
 
 BOTTLE_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9 _-]{0,39}(?<! )")
 
-# Microsoft's permanent links to the current Visual C++ runtimes.
-RUNTIMES = ["https://aka.ms/vs/17/release/vc_redist.x86.exe",
-            "https://aka.ms/vs/17/release/vc_redist.x64.exe"]
-
-
 DEFAULT_BOTTLE = "default"
 ARM64_BOTTLE = "arm64"   # the only one that uses the ARM64 engine
 bottle = DEFAULT_BOTTLE  # the one this run uses; see select_bottle
@@ -1126,35 +1121,21 @@ def setup_drivers():
     Windows hardware drivers (.sys, .inf) cannot work here: macOS drives the
     hardware. Programs need the graphics layer and Microsoft's runtimes.
     """
+    from . import vcredist  # it needs this module
     if bottle == ARM64_BOTTLE:
-        raise MswError("these drivers are not for the bottle \"arm64\"")
+        raise MswError("DXVK is not for the bottle \"arm64\". For the Visual "
+                       "C++ runtimes: msw --bottle arm64 --vcredist")
     tool("wine")
     print("MSW will install into the bottle \"%s\":" % bottle)
     if not dxvk_installed():
         print("  DXVK-macOS, for Direct3D 11 (3 MB, shared by all bottles)\n"
               "    " + DXVK_URL + DXVK_FILE)
-    print("  Visual C++ runtimes from Microsoft (about 40 MB)")
-    for url in RUNTIMES:
-        print("    " + url)
+    vcredist.describe()
     print("Windows hardware drivers (.sys, .inf) cannot be used on a Mac.")
     if input("Download and install? [y/N] ").strip().lower() != "y":
         raise MswError("cancelled")
     setup_dxvk()
-    ensure_prefix()
-    with tempfile.TemporaryDirectory(dir=str(config.HOME)) as tmp:
-        for url in RUNTIMES:
-            path = Path(tmp) / url.rsplit("/", 1)[1]
-            if subprocess.call(["/usr/bin/curl", "-fL", "--progress-bar",
-                                "--proto", "=https", "-o", str(path), url]):
-                raise MswError("could not download " + url)
-            code = subprocess.call([tool("wine"), str(path), "/install",
-                                    "/quiet", "/norestart"],
-                                   env=environment())
-            # Wine passes on the low byte of Windows exit codes:
-            # 3010 (restart needed) and 1638 (newer version present).
-            if code not in (0, 3010 & 255, 1638 & 255):
-                raise MswError("%s failed (code %d)" % (path.name, code))
-        subprocess.call([tool("wineserver"), "-w"], env=environment())
+    vcredist.install()
     print("Drivers installed.")
 
 

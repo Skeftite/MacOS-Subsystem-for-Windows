@@ -7,7 +7,7 @@ import tarfile
 from pathlib import Path
 
 from . import (__version__, config, curl, install, powershell, shell,
-               uninstall, vm, wine)
+               uninstall, vcredist, vm, wine)
 from .config import MswError
 
 USAGE = """\
@@ -25,6 +25,7 @@ Run Windows files on your Mac (with Wine):
   msw --shutdown             stop all running Windows programs
   msw --path FILE            print the Windows path of a Mac file
   msw --drivers              install DXVK and the Visual C++ runtimes
+  msw --vcredist             install only the Visual C++ runtimes
   msw --curl                 install curl for Windows
   msw --powershell           install PowerShell 7; then: msw powershell
   msw --uninstall [NAME]     remove an installed program, or choose from a list
@@ -227,6 +228,8 @@ def dispatch_wine(args):
         wine.setup_fonts(rest[0])
     elif name == "--drivers":
         wine.setup_drivers()
+    elif name == "--vcredist":
+        vcredist.setup()
     elif name == "--curl":
         curl.setup()
     elif name == "--powershell":

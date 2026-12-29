@@ -168,6 +168,7 @@ C: drive in `~/.msw/prefix`.
 | `msw --fonts ISO` | install the Segoe fonts from a Windows ISO |
 | `msw --drivers` | install DXVK and Microsoft's Visual C++ runtimes |
 | `msw --setup-arm64` | download the engine for [ARM64 programs](#arm64-programs) |
+| `msw --vcredist` | install only the Visual C++ runtimes: 2010, 2012, 2013 and v14 (2015 and later) |
 | `msw --curl` | install curl, which Wine lacks, from [curl.se](https://curl.se/windows/) |
 | `msw --powershell` | install Microsoft's PowerShell 7 |
 | `msw --bottles` | list bottles (separate Windows C: drives) |

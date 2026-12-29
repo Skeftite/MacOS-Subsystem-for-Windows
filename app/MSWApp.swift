@@ -285,7 +285,7 @@ final class Model: ObservableObject {
     func setupDrivers() {
         let alert = NSAlert()
         alert.messageText = String(localized: "Install drivers in the bottle “\(bottleName(bottle))”?")
-        alert.informativeText = String(localized: "Downloads the Visual C++ runtimes from Microsoft (about 40 MB), and DXVK if it is missing. Windows hardware drivers (.sys, .inf) do not work on a Mac.")
+        alert.informativeText = String(localized: "Downloads the Visual C++ runtimes from Microsoft (about 73 MB), and DXVK if it is missing. Windows hardware drivers (.sys, .inf) do not work on a Mac.")
         alert.addButton(withTitle: String(localized: "Download and Install"))
         alert.addButton(withTitle: String(localized: "Cancel"))
         guard alert.runModal() == .alertFirstButtonReturn else { return }
@@ -294,6 +294,21 @@ final class Model: ObservableObject {
         msw(["--bottle", bottle, "--drivers"], input: "y\n") { error in
             self.busy = false
             self.message = error ?? String(localized: "Installed the drivers.")
+        }
+    }
+
+    func setupVisualC() {
+        let alert = NSAlert()
+        alert.messageText = String(localized: "Install the Visual C++ runtimes in the bottle “\(bottleName(bottle))”?")
+        alert.informativeText = String(localized: "Many Windows apps need them. MSW downloads them from Microsoft (at most 73 MB). Installing takes a few minutes.")
+        alert.addButton(withTitle: String(localized: "Download and Install"))
+        alert.addButton(withTitle: String(localized: "Cancel"))
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        busy = true
+        message = String(localized: "Installing the Visual C++ runtimes…")
+        msw(["--bottle", bottle, "--vcredist"], input: "y\n") { error in
+            self.busy = false
+            self.message = error ?? String(localized: "Installed the Visual C++ runtimes.")
         }
     }
 
@@ -378,7 +393,11 @@ struct ContentView: View {
                 Spacer()
                 Button("File Explorer", systemImage: "list.bullet.rectangle") { model.openExplorer() }
                 Button("Terminal", systemImage: "terminal") { model.openTerminal() }
-                Button("Install Drivers…") { model.setupDrivers() }
+                Menu("Install") {
+                    Button("Drivers…") { model.setupDrivers() }
+                    Button("Visual C++ Runtimes…") { model.setupVisualC() }
+                }
+                .fixedSize()
             }
             .disabled(model.busy || !model.hasEngine)
 
